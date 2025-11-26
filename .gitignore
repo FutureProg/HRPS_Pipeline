@@ -1,1 +1,34 @@
+# Deno
+.deno/
+deno.lock
+
+# Environment
 .env
+.env.local
+
+# Python (old files)
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+ENV/
+*.egg-info/
+.pytest_cache/
+
+# Test outputs
+test.csv
+*.geojson
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,16 @@
+{
+  "name": "hrps-pipeline",
+  "description": "HRPS Crime Data Pipeline for Deno Deploy",
+  "version": "2.0.0",
+  "entry": "server.ts",
+  "permissions": {
+    "net": true,
+    "env": true
+  },
+  "environmentVariables": {
+    "DATABASE_URL": {
+      "description": "PostgreSQL connection string",
+      "required": true
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "tasks": {
+    "start": "deno run --allow-net --allow-env main.ts",
+    "dev": "deno run --allow-net --allow-env --watch main.ts",
+    "serve": "deno run --allow-net --allow-env server.ts",
+    "serve:dev": "deno run --allow-net --allow-env --watch server.ts"
+  },
+  "imports": {
+    "std/": "https://deno.land/std@0.208.0/",
+    "postgres": "https://deno.land/x/postgres@v0.17.0/mod.ts"
+  },
+  "compilerOptions": {
+    "lib": ["deno.window"],
+    "strict": true
+  },
+  "fmt": {
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "lint": {
+    "rules": {
+      "tags": ["recommended"]
+    }
+  }
+}
