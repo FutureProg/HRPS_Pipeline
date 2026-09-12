@@ -139,8 +139,8 @@ def run():
     else:
         today = datetime.now().date()
         start_date = None if latest_date is not None and today - latest_date <= timedelta(days=args.days) else latest_date
-        if start_date is not None and today - start_date >= timedelta(years=1): 
-            start_date = today - timedelta(years=1) + timedelta(days=1)
+        if start_date is not None and today - start_date >= timedelta(days=365): 
+            start_date = today - timedelta(days=365) + timedelta(days=1)
         if start_date is not None and start_date < args.backfill_date:
             start_date = args.backfill_date
         print(f"Getting data. start_date={str(start_date if start_date else today - timedelta(days=args.days))}, end_date={today}, days={args.days}")
