@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/mysql2";
 import { max, sql } from "drizzle-orm";
-import mysql2 from "mysql2/promise";
+import mysql2 from "mysql2";
 import { hrpsData } from "./schema.ts";
 import type { HrpsRow } from "../map_feature.ts";
 
