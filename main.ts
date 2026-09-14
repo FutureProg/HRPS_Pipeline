@@ -137,9 +137,9 @@ async function runScheduledSync(source: string): Promise<{
   return { count, startDate, endDate };
 }
 
-Deno.cron("hrps-weekly-sync", "0 18 * * *", async () => {
+Deno.cron("hrps-daily-sync", "0 18 * * *", async () => {
   await Sentry.startSpan(
-    { name: "hrps-weekly-sync", op: "task" },
+    { name: "hrps-daily-sync", op: "task" },
     () => runScheduledSync("cron"),
   );
 });
