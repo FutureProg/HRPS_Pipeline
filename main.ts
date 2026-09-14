@@ -43,6 +43,31 @@ async function runSync(startDate: Date, endDate: Date): Promise<number> {
   return rows.length;
 }
 
+async function runScheduledSync(): Promise<{
+  count: number;
+  startDate: Date;
+  endDate: Date;
+}> {
+  const { startDate, endDate } = computeSyncWindow(
+    await getLatestDate(db),
+    new Date(),
+    DEFAULT_LOOKBACK_DAYS,
+    BACKFILL_FLOOR,
+  );
+  const count = await runSync(startDate, endDate);
+  return { count, startDate, endDate };
+}
+
+// Deno Deploy Cron requires registration at the module top level, before
+// Deno.serve() starts. Runs the same routine sync the HTTP handler falls
+// back to when called with no override params.
+Deno.cron("hrps-weekly-sync", "0 0 * * SUN", async () => {
+  const { count, startDate, endDate } = await runScheduledSync();
+  console.log(
+    `Synced ${count} incidents from ${startDate.toISOString()} to ${endDate.toISOString()}`,
+  );
+});
+
 Deno.serve(async (request) => {
   const url = new URL(request.url);
   const override = parseOverrideParams(url);
@@ -53,15 +78,12 @@ Deno.serve(async (request) => {
     return new Response("Unauthorized", { status: 401 });
   }
 
-  const { startDate, endDate } = override
-    ? clampStartToFloor(override, BACKFILL_FLOOR)
-    : computeSyncWindow(
-      await getLatestDate(db),
-      new Date(),
-      DEFAULT_LOOKBACK_DAYS,
-      BACKFILL_FLOOR,
-    );
+  if (!override) {
+    const { count, startDate, endDate } = await runScheduledSync();
+    return Response.json({ synced: count, startDate, endDate });
+  }
 
+  const { startDate, endDate } = clampStartToFloor(override, BACKFILL_FLOOR);
   const count = await runSync(startDate, endDate);
 
   return Response.json({ synced: count, startDate, endDate });
