@@ -22,6 +22,10 @@ Sentry.init({
   dsn: Deno.env.get("SENTRY_DSN"),
   environment: resolveEnvironment(),
   enableLogs: true,
+  // This pipeline only handles a daily cron run plus occasional manual
+  // admin-triggered requests, so tracing everything costs nothing extra —
+  // no need to sample down.
+  tracesSampleRate: 1.0,
   initialScope: (scope) => {
     scope.setTags(deployTags);
     return scope;

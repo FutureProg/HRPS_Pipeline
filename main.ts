@@ -60,13 +60,22 @@ async function fetchPage(
 ): Promise<ArcgisPage> {
   const params = buildArcgisQueryParams(startDate, endDate, offset);
   const url = `${ARCGIS_BASE_URL}?${new URLSearchParams(params)}`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(
-      `ArcGIS request failed: ${response.status} ${response.statusText}`,
-    );
-  }
-  return await response.json();
+  return await Sentry.startSpan(
+    {
+      name: "GET Crime_Map features",
+      op: "http.client",
+      attributes: { "arcgis.offset": offset },
+    },
+    async () => {
+      const response = await fetch(url);
+      if (!response.ok) {
+        throw new Error(
+          `ArcGIS request failed: ${response.status} ${response.statusText}`,
+        );
+      }
+      return await response.json();
+    },
+  );
 }
 
 async function runSync(
@@ -83,7 +92,14 @@ async function runSync(
       (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     );
     const rows = attributes.map(mapFeatureToRow);
-    await upsertRows(db, rows);
+    await Sentry.startSpan(
+      {
+        name: "upsert crime rows",
+        op: "db.query",
+        attributes: { "db.row_count": rows.length },
+      },
+      () => upsertRows(db, rows),
+    );
 
     log("sync.complete", {
       source,
@@ -122,32 +138,49 @@ async function runScheduledSync(source: string): Promise<{
 }
 
 Deno.cron("hrps-weekly-sync", "0 18 * * *", async () => {
-  await runScheduledSync("cron");
+  await Sentry.startSpan(
+    { name: "hrps-weekly-sync", op: "task" },
+    () => runScheduledSync("cron"),
+  );
 });
 
 Deno.serve(async (request) => {
   const url = new URL(request.url);
 
-  if (!isAuthorized(request, requiredEnv("PIPELINE_ADMIN_SECRET"))) {
-    log(
-      "auth.rejected",
-      { method: request.method, path: url.pathname },
-      "warn",
-    );
-    return new Response("Unauthorized", { status: 401 });
-  }
+  // Deno's Sentry SDK doesn't auto-instrument Deno.serve, so the request
+  // boundary is wrapped manually to get an http.server trace at all.
+  return await Sentry.startSpan(
+    { name: `${request.method} ${url.pathname}`, op: "http.server" },
+    async () => {
+      if (!isAuthorized(request, requiredEnv("PIPELINE_ADMIN_SECRET"))) {
+        log(
+          "auth.rejected",
+          { method: request.method, path: url.pathname },
+          "warn",
+        );
+        Sentry.getActiveSpan()?.setStatus({
+          code: 2,
+          message: "unauthenticated",
+        });
+        return new Response("Unauthorized", { status: 401 });
+      }
 
-  const override = parseOverrideParams(url);
+      const override = parseOverrideParams(url);
 
-  if (!override) {
-    const { count, startDate, endDate } = await runScheduledSync(
-      "http:default",
-    );
-    return Response.json({ synced: count, startDate, endDate });
-  }
+      if (!override) {
+        const { count, startDate, endDate } = await runScheduledSync(
+          "http:default",
+        );
+        return Response.json({ synced: count, startDate, endDate });
+      }
 
-  const { startDate, endDate } = clampStartToFloor(override, BACKFILL_FLOOR);
-  const count = await runSync("http:override", startDate, endDate);
+      const { startDate, endDate } = clampStartToFloor(
+        override,
+        BACKFILL_FLOOR,
+      );
+      const count = await runSync("http:override", startDate, endDate);
 
-  return Response.json({ synced: count, startDate, endDate });
+      return Response.json({ synced: count, startDate, endDate });
+    },
+  );
 });
