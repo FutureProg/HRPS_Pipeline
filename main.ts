@@ -66,14 +66,12 @@ Deno.cron("hrps-weekly-sync", "0 18 * * *", async () => {
 });
 
 Deno.serve(async (request) => {
-  const url = new URL(request.url);
-  const override = parseOverrideParams(url);
-
-  if (
-    override && !isAuthorized(request, requiredEnv("PIPELINE_ADMIN_SECRET"))
-  ) {
+  if (!isAuthorized(request, requiredEnv("PIPELINE_ADMIN_SECRET"))) {
     return new Response("Unauthorized", { status: 401 });
   }
+
+  const url = new URL(request.url);
+  const override = parseOverrideParams(url);
 
   if (!override) {
     const { count, startDate, endDate } = await runScheduledSync();
