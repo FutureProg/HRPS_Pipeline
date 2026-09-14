@@ -7,9 +7,10 @@
     "jsr:@std/internal@^1.0.14": "1.0.14",
     "jsr:@std/testing@1": "1.0.19",
     "npm:@testcontainers/mysql@11": "11.14.0",
-    "npm:drizzle-orm@rc": "1.0.0-rc.4_mysql2@3.24.4_@types+node@26.1.1",
+    "npm:drizzle-orm@rc": "1.0.0-rc.4_mysql2@3.24.4_valibot@1.5.0",
     "npm:mysql2@3": "3.24.4_@types+node@26.1.1",
-    "npm:testcontainers@11": "11.14.0"
+    "npm:testcontainers@11": "11.14.0",
+    "npm:valibot@1": "1.5.0"
   },
   "jsr": {
     "@std/assert@1.0.19": {
@@ -392,13 +393,15 @@
         "uuid"
       ]
     },
-    "drizzle-orm@1.0.0-rc.4_mysql2@3.24.4_@types+node@26.1.1": {
+    "drizzle-orm@1.0.0-rc.4_mysql2@3.24.4_valibot@1.5.0": {
       "integrity": "sha512-BT+pf+qoiYHqltoA88Jmf6ilGMXPlpfE0hEJKc2adRtMCAl25Swk/t5gXcWxZNAwdtf3F5gCd2FpeOyP/pT0Hw==",
       "dependencies": [
-        "mysql2"
+        "mysql2",
+        "valibot"
       ],
       "optionalPeers": [
-        "mysql2"
+        "mysql2",
+        "valibot"
       ]
     },
     "eastasianwidth@0.2.0": {
@@ -872,6 +875,9 @@
       "deprecated": true,
       "bin": true
     },
+    "valibot@1.5.0": {
+      "integrity": "sha512-nil6AkP2TChWL43Z5uJ6GTxX01CUA+g8LWUM+N/rB9NBbkUMaUsi9PUNzlUPgoKASgmx9f7eGOYpJ04/fSa6FQ=="
+    },
     "which@2.0.2": {
       "integrity": "sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA==",
       "dependencies": [
@@ -936,7 +942,8 @@
       "npm:@testcontainers/mysql@11",
       "npm:drizzle-orm@rc",
       "npm:mysql2@3",
-      "npm:testcontainers@11"
+      "npm:testcontainers@11",
+      "npm:valibot@1"
     ]
   }
 }

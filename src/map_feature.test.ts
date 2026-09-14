@@ -1,5 +1,6 @@
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertThrows } from "@std/assert";
 import { describe, it } from "@std/testing/bdd";
+import { ValiError } from "valibot";
 import { mapFeatureToRow } from "./map_feature.ts";
 
 describe("mapFeatureToRow", () => {
@@ -44,5 +45,23 @@ describe("mapFeatureToRow", () => {
     assertEquals(row.caseNo, null);
     assertEquals(row.location, null);
     assertEquals(row.city, null);
+  });
+
+  it("throws a ValiError when a required ArcGIS field is missing or the wrong shape", () => {
+    assertThrows(
+      () =>
+        mapFeatureToRow({
+          OBJECTID: 3,
+          CASE_NO: "202500000000",
+          DATE: 1760114700000,
+          // DESCRIPTION missing entirely
+          LOCATION: "MAIN ST",
+          CITY: "BURLINGTON",
+          Latitude: "43.4",
+          Longitude: "-79.8",
+          GlobalID: "yet-another-global-id",
+        }),
+      ValiError,
+    );
   });
 });

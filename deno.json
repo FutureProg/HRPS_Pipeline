@@ -9,6 +9,7 @@
     "mysql2": "npm:mysql2@^3",
     "testcontainers": "npm:testcontainers@^11",
     "@testcontainers/mysql": "npm:@testcontainers/mysql@^11",
+    "valibot": "npm:valibot@^1",
     "@std/assert": "jsr:@std/assert@^1",
     "@std/testing/bdd": "jsr:@std/testing@^1/bdd"
   },
