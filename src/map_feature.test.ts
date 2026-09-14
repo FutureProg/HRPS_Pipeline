@@ -1,45 +1,48 @@
 import { assertEquals } from "@std/assert";
+import { describe, it } from "@std/testing/bdd";
 import { mapFeatureToRow } from "./map_feature.ts";
 
-Deno.test("mapFeatureToRow: maps ArcGIS attributes to a DB row, trimming description and parsing coordinates", () => {
-  const row = mapFeatureToRow({
-    OBJECTID: 1,
-    CASE_NO: "202500324793",
-    DATE: 1760114700000,
-    DESCRIPTION: " MVC - HIT & RUN",
-    LOCATION: "APPLEBY LI",
-    CITY: "BURLINGTON",
-    Latitude: "43.40661464753334",
-    Longitude: "-79.80799350837393",
-    GlobalID: "bb8e0cb6-6b9a-4666-b97a-50ffb1353f68",
+describe("mapFeatureToRow", () => {
+  it("maps ArcGIS attributes to a DB row, trimming description and parsing coordinates", () => {
+    const row = mapFeatureToRow({
+      OBJECTID: 1,
+      CASE_NO: "202500324793",
+      DATE: 1760114700000,
+      DESCRIPTION: " MVC - HIT & RUN",
+      LOCATION: "APPLEBY LI",
+      CITY: "BURLINGTON",
+      Latitude: "43.40661464753334",
+      Longitude: "-79.80799350837393",
+      GlobalID: "bb8e0cb6-6b9a-4666-b97a-50ffb1353f68",
+    });
+
+    assertEquals(row, {
+      caseNo: "202500324793",
+      date: new Date(1760114700000),
+      description: "MVC - HIT & RUN",
+      location: "APPLEBY LI",
+      city: "BURLINGTON",
+      latitude: 43.40661464753334,
+      longitude: -79.80799350837393,
+      globalId: "bb8e0cb6-6b9a-4666-b97a-50ffb1353f68",
+    });
   });
 
-  assertEquals(row, {
-    caseNo: "202500324793",
-    date: new Date(1760114700000),
-    description: "MVC - HIT & RUN",
-    location: "APPLEBY LI",
-    city: "BURLINGTON",
-    latitude: 43.40661464753334,
-    longitude: -79.80799350837393,
-    globalId: "bb8e0cb6-6b9a-4666-b97a-50ffb1353f68",
-  });
-});
+  it("passes through null for nullable ArcGIS fields", () => {
+    const row = mapFeatureToRow({
+      OBJECTID: 2,
+      CASE_NO: null,
+      DATE: 1760114700000,
+      DESCRIPTION: "MVC - PI",
+      LOCATION: null,
+      CITY: null,
+      Latitude: "43.4",
+      Longitude: "-79.8",
+      GlobalID: "another-global-id",
+    });
 
-Deno.test("mapFeatureToRow: passes through null for nullable ArcGIS fields", () => {
-  const row = mapFeatureToRow({
-    OBJECTID: 2,
-    CASE_NO: null,
-    DATE: 1760114700000,
-    DESCRIPTION: "MVC - PI",
-    LOCATION: null,
-    CITY: null,
-    Latitude: "43.4",
-    Longitude: "-79.8",
-    GlobalID: "another-global-id",
+    assertEquals(row.caseNo, null);
+    assertEquals(row.location, null);
+    assertEquals(row.city, null);
   });
-
-  assertEquals(row.caseNo, null);
-  assertEquals(row.location, null);
-  assertEquals(row.city, null);
 });
