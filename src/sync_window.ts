@@ -1,7 +1,4 @@
-export interface SyncWindow {
-  startDate: Date;
-  endDate: Date;
-}
+import { clampStartToFloor, type DateRange } from "./date_range.ts";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -18,18 +15,20 @@ export function computeSyncWindow(
   today: Date,
   days: number,
   backfillFloor: Date,
-): SyncWindow {
+): DateRange {
   const isCaughtUp = latestDate === null ||
     daysBetween(latestDate, today) <= days;
-  let startDate = isCaughtUp ? subtractDays(today, days) : latestDate;
 
-  if (!isCaughtUp && daysBetween(startDate, today) >= 365) {
-    startDate = subtractDays(today, 364);
+  if (isCaughtUp) {
+    return clampStartToFloor(
+      { startDate: subtractDays(today, days), endDate: today },
+      backfillFloor,
+    );
   }
 
-  if (!isCaughtUp && startDate < backfillFloor) {
-    startDate = backfillFloor;
-  }
+  const startDate = daysBetween(latestDate, today) >= 365
+    ? subtractDays(today, 364)
+    : latestDate;
 
-  return { startDate, endDate: today };
+  return clampStartToFloor({ startDate, endDate: today }, backfillFloor);
 }

@@ -1,12 +1,13 @@
 import { computeSyncWindow } from "./src/sync_window.ts";
 import { buildArcgisQueryParams } from "./src/arcgis_query.ts";
-import { fetchAllFeatures } from "./src/arcgis_fetch.ts";
+import { type ArcgisPage, fetchAllFeatures } from "./src/arcgis_fetch.ts";
 import { mapFeatureToRow } from "./src/map_feature.ts";
 import {
   isAuthorized,
   parseOverrideParams,
 } from "./src/http_handler_helpers.ts";
 import { createDb, getLatestDate, upsertRows } from "./src/db/client.ts";
+import { clampStartToFloor } from "./src/date_range.ts";
 
 const ARCGIS_BASE_URL =
   "https://services2.arcgis.com/o1LYr96CpFkfsDJS/arcgis/rest/services/Crime_Map/FeatureServer/0/query";
@@ -25,12 +26,7 @@ async function fetchPage(
   startDate: Date,
   endDate: Date,
   offset: number,
-): Promise<
-  {
-    features: { attributes: Record<string, unknown> }[];
-    exceededTransferLimit?: boolean;
-  }
-> {
+): Promise<ArcgisPage> {
   const params = buildArcgisQueryParams(startDate, endDate, offset);
   const url = `${ARCGIS_BASE_URL}?${new URLSearchParams(params)}`;
   const response = await fetch(url);
@@ -57,8 +53,9 @@ Deno.serve(async (request) => {
     return new Response("Unauthorized", { status: 401 });
   }
 
-  const { startDate, endDate } = override ??
-    computeSyncWindow(
+  const { startDate, endDate } = override
+    ? clampStartToFloor(override, BACKFILL_FLOOR)
+    : computeSyncWindow(
       await getLatestDate(db),
       new Date(),
       DEFAULT_LOOKBACK_DAYS,

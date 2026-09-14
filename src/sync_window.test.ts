@@ -56,6 +56,20 @@ describe("computeSyncWindow", () => {
     });
   });
 
+  it("clamps to the backfill floor even on the caught-up trailing-window branch", () => {
+    // today - days lands before the floor, so the clamp must fire even though
+    // this is the caught-up branch, not the stale-catch-up branch.
+    const today = new Date("2023-12-03T00:00:00Z");
+    const backfillFloor = new Date("2023-12-01T00:00:00Z");
+
+    const window = computeSyncWindow(null, today, 7, backfillFloor);
+
+    assertEquals(window, {
+      startDate: backfillFloor,
+      endDate: today,
+    });
+  });
+
   it("fetches the trailing window, not latestDate, when the DB is caught up within `days`", () => {
     const today = new Date("2026-09-12T00:00:00Z");
     const backfillFloor = new Date("2023-12-01T00:00:00Z");

@@ -1,9 +1,6 @@
-export interface OverrideWindow {
-  startDate: Date;
-  endDate: Date;
-}
+import type { DateRange } from "./date_range.ts";
 
-export function parseOverrideParams(url: URL): OverrideWindow | null {
+export function parseOverrideParams(url: URL): DateRange | null {
   const startDateParam = url.searchParams.get("start_date");
   const endDateParam = url.searchParams.get("end_date");
 
