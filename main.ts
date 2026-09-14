@@ -22,6 +22,14 @@ function requiredEnv(name: string): string {
   return value;
 }
 
+function log(event: string, fields: Record<string, unknown> = {}) {
+  console.log(JSON.stringify({
+    event,
+    timestamp: new Date().toISOString(),
+    ...fields,
+  }));
+}
+
 async function fetchPage(
   startDate: Date,
   endDate: Date,
@@ -30,56 +38,89 @@ async function fetchPage(
   const params = buildArcgisQueryParams(startDate, endDate, offset);
   const url = `${ARCGIS_BASE_URL}?${new URLSearchParams(params)}`;
   const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(
+      `ArcGIS request failed: ${response.status} ${response.statusText}`,
+    );
+  }
   return await response.json();
 }
 
-async function runSync(startDate: Date, endDate: Date): Promise<number> {
-  const attributes = await fetchAllFeatures(
-    (offset) => fetchPage(startDate, endDate, offset),
-    (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  );
-  const rows = attributes.map(mapFeatureToRow);
-  await upsertRows(db, rows);
-  return rows.length;
+async function runSync(
+  source: string,
+  startDate: Date,
+  endDate: Date,
+): Promise<number> {
+  const startedAt = performance.now();
+  log("sync.start", { source, startDate, endDate });
+
+  try {
+    const attributes = await fetchAllFeatures(
+      (offset) => fetchPage(startDate, endDate, offset),
+      (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    );
+    const rows = attributes.map(mapFeatureToRow);
+    await upsertRows(db, rows);
+
+    log("sync.complete", {
+      source,
+      startDate,
+      endDate,
+      count: rows.length,
+      durationMs: Math.round(performance.now() - startedAt),
+    });
+    return rows.length;
+  } catch (error) {
+    log("sync.error", {
+      source,
+      startDate,
+      endDate,
+      durationMs: Math.round(performance.now() - startedAt),
+      error: error instanceof Error ? error.message : String(error),
+    });
+    throw error;
+  }
 }
 
-async function runScheduledSync(): Promise<{
+async function runScheduledSync(source: string): Promise<{
   count: number;
   startDate: Date;
   endDate: Date;
 }> {
+  const latestDate = await getLatestDate(db);
   const { startDate, endDate } = computeSyncWindow(
-    await getLatestDate(db),
+    latestDate,
     new Date(),
     DEFAULT_LOOKBACK_DAYS,
     BACKFILL_FLOOR,
   );
-  const count = await runSync(startDate, endDate);
+  const count = await runSync(source, startDate, endDate);
   return { count, startDate, endDate };
 }
 
 Deno.cron("hrps-weekly-sync", "0 18 * * *", async () => {
-  const { count, startDate, endDate } = await runScheduledSync();
-  console.log(
-    `Synced ${count} incidents from ${startDate.toISOString()} to ${endDate.toISOString()}`,
-  );
+  await runScheduledSync("cron");
 });
 
 Deno.serve(async (request) => {
+  const url = new URL(request.url);
+
   if (!isAuthorized(request, requiredEnv("PIPELINE_ADMIN_SECRET"))) {
+    log("auth.rejected", { method: request.method, path: url.pathname });
     return new Response("Unauthorized", { status: 401 });
   }
 
-  const url = new URL(request.url);
   const override = parseOverrideParams(url);
 
   if (!override) {
-    const { count, startDate, endDate } = await runScheduledSync();
+    const { count, startDate, endDate } = await runScheduledSync(
+      "http:default",
+    );
     return Response.json({ synced: count, startDate, endDate });
   }
 
   const { startDate, endDate } = clampStartToFloor(override, BACKFILL_FLOOR);
-  const count = await runSync(startDate, endDate);
+  const count = await runSync("http:override", startDate, endDate);
 
   return Response.json({ synced: count, startDate, endDate });
 });
