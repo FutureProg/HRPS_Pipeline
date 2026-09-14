@@ -58,10 +58,7 @@ async function runScheduledSync(): Promise<{
   return { count, startDate, endDate };
 }
 
-// Deno Deploy Cron requires registration at the module top level, before
-// Deno.serve() starts. Runs the same routine sync the HTTP handler falls
-// back to when called with no override params.
-Deno.cron("hrps-weekly-sync", "0 0 * * SUN", async () => {
+Deno.cron("hrps-weekly-sync", "0 18 * * *", async () => {
   const { count, startDate, endDate } = await runScheduledSync();
   console.log(
     `Synced ${count} incidents from ${startDate.toISOString()} to ${endDate.toISOString()}`,
