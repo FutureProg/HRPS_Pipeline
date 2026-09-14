@@ -10,6 +10,7 @@ import {
 } from "./src/http_handler_helpers.ts";
 import { createDb, getLatestDate, upsertRows } from "./src/db/client.ts";
 import { clampStartToFloor } from "./src/date_range.ts";
+import { shouldRunScheduledSync } from "./src/cron_gate.ts";
 
 const ARCGIS_BASE_URL =
   "https://services2.arcgis.com/o1LYr96CpFkfsDJS/arcgis/rest/services/Crime_Map/FeatureServer/0/query";
@@ -140,8 +141,9 @@ async function runScheduledSync(source: string): Promise<{
 Deno.cron("hrps-daily-sync", "0 18 * * *", async () => {
   // Only the production timeline should run the schedule automatically —
   // preview/branch deploys share the cron trigger but shouldn't sync on it.
-  // Use the HTTP endpoint to trigger a sync manually on those.
-  if (Deno.env.get("DENO_TIMELINE") !== "production") {
+  // Local dev has no DENO_TIMELINE either, so this also skips locally; use
+  // the HTTP endpoint to trigger a sync manually on any of those.
+  if (!shouldRunScheduledSync(Deno.env.get("DENO_TIMELINE"))) {
     log("cron.skipped", { reason: "not production" });
     return;
   }
@@ -159,17 +161,14 @@ Deno.serve(async (request) => {
   // boundary is wrapped manually to get an http.server trace at all.
   return await Sentry.startSpan(
     { name: `${request.method} ${url.pathname}`, op: "http.server" },
-    async () => {
+    async (span) => {
       if (!isAuthorized(request, requiredEnv("PIPELINE_ADMIN_SECRET"))) {
         log(
           "auth.rejected",
           { method: request.method, path: url.pathname },
           "warn",
         );
-        Sentry.getActiveSpan()?.setStatus({
-          code: 2,
-          message: "unauthenticated",
-        });
+        Sentry.setHttpStatus(span, 401);
         return new Response("Unauthorized", { status: 401 });
       }
 
@@ -179,6 +178,7 @@ Deno.serve(async (request) => {
         const { count, startDate, endDate } = await runScheduledSync(
           "http:default",
         );
+        Sentry.setHttpStatus(span, 200);
         return Response.json({ synced: count, startDate, endDate });
       }
 
@@ -188,6 +188,7 @@ Deno.serve(async (request) => {
       );
       const count = await runSync("http:override", startDate, endDate);
 
+      Sentry.setHttpStatus(span, 200);
       return Response.json({ synced: count, startDate, endDate });
     },
   );
