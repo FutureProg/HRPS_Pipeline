@@ -1,3 +1,4 @@
+import "./src/monitor.ts";
 import { computeSyncWindow } from "./src/sync_window.ts";
 import { buildArcgisQueryParams } from "./src/arcgis_query.ts";
 import { type ArcgisPage, fetchAllFeatures } from "./src/arcgis_fetch.ts";
