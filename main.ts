@@ -1,4 +1,5 @@
 import "./src/monitor.ts";
+import * as Sentry from "@sentry/deno";
 import { computeSyncWindow } from "./src/sync_window.ts";
 import { buildArcgisQueryParams } from "./src/arcgis_query.ts";
 import { type ArcgisPage, fetchAllFeatures } from "./src/arcgis_fetch.ts";
@@ -23,12 +24,33 @@ function requiredEnv(name: string): string {
   return value;
 }
 
-function log(event: string, fields: Record<string, unknown> = {}) {
+type LogLevel = "info" | "warn" | "error";
+
+function log(
+  event: string,
+  fields: Record<string, unknown> = {},
+  level: LogLevel = "info",
+) {
   console.log(JSON.stringify({
     event,
     timestamp: new Date().toISOString(),
     ...fields,
   }));
+
+  // Sentry log attributes must be string | number | boolean.
+  const attributes: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (value instanceof Date) attributes[key] = value.toISOString();
+    else if (
+      typeof value === "string" || typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
+      attributes[key] = value;
+    } else if (value !== undefined && value !== null) {
+      attributes[key] = String(value);
+    }
+  }
+  Sentry.logger[level](event, attributes);
 }
 
 async function fetchPage(
@@ -78,7 +100,7 @@ async function runSync(
       endDate,
       durationMs: Math.round(performance.now() - startedAt),
       error: error instanceof Error ? error.message : String(error),
-    });
+    }, "error");
     throw error;
   }
 }
@@ -107,7 +129,11 @@ Deno.serve(async (request) => {
   const url = new URL(request.url);
 
   if (!isAuthorized(request, requiredEnv("PIPELINE_ADMIN_SECRET"))) {
-    log("auth.rejected", { method: request.method, path: url.pathname });
+    log(
+      "auth.rejected",
+      { method: request.method, path: url.pathname },
+      "warn",
+    );
     return new Response("Unauthorized", { status: 401 });
   }
 
