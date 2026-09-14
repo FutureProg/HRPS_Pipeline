@@ -1,5 +1,6 @@
 {
   "tasks": {
+    "prod": "deno run --allow-net --allow-env main.ts",
     "dev": "dx varlock run -- deno run --allow-net --allow-env main.ts",
     "test": "deno test --allow-net --allow-env --ignore='**/*.integration.test.ts'",
     "test:integration": "deno test --allow-all '**/*.integration.test.ts'"
