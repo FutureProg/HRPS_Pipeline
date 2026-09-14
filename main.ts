@@ -138,6 +138,14 @@ async function runScheduledSync(source: string): Promise<{
 }
 
 Deno.cron("hrps-daily-sync", "0 18 * * *", async () => {
+  // Only the production timeline should run the schedule automatically —
+  // preview/branch deploys share the cron trigger but shouldn't sync on it.
+  // Use the HTTP endpoint to trigger a sync manually on those.
+  if (Deno.env.get("DENO_TIMELINE") !== "production") {
+    log("cron.skipped", { reason: "not production" });
+    return;
+  }
+
   await Sentry.startSpan(
     { name: "hrps-daily-sync", op: "task" },
     () => runScheduledSync("cron"),
