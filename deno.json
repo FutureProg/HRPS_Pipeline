@@ -1,11 +1,12 @@
 {
   "tasks": {
-    "prod": "deno run --allow-net --allow-env main.ts",
-    "dev": "dx varlock run -- deno run --allow-net --allow-env main.ts",
-    "test": "deno test --allow-net --allow-env --ignore='**/*.integration.test.ts'",
+    "prod": "deno run --allow-net --allow-env --allow-unstable main.ts",
+    "dev": "npx varlock run --inject vars -- deno run --allow-net --allow-env --unstable-cron main.ts",
+    "test": "deno test --allow-read=./src --allow-read=./main.ts --allow-net --allow-env --ignore='**/*.integration.test.ts'",
     "test:integration": "deno test --allow-all '**/*.integration.test.ts'"
   },
   "imports": {
+    "@sentry/deno": "npm:@sentry/deno@^10.74.0",
     "drizzle-orm": "npm:drizzle-orm@rc",
     "mysql2": "npm:mysql2@^3",
     "testcontainers": "npm:testcontainers@^11",

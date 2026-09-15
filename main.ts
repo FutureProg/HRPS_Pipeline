@@ -1,3 +1,5 @@
+import "./src/monitor.ts";
+import * as Sentry from "@sentry/deno";
 import { computeSyncWindow } from "./src/sync_window.ts";
 import { buildArcgisQueryParams } from "./src/arcgis_query.ts";
 import { type ArcgisPage, fetchAllFeatures } from "./src/arcgis_fetch.ts";
@@ -8,6 +10,7 @@ import {
 } from "./src/http_handler_helpers.ts";
 import { createDb, getLatestDate, upsertRows } from "./src/db/client.ts";
 import { clampStartToFloor } from "./src/date_range.ts";
+import { shouldRunScheduledSync } from "./src/cron_gate.ts";
 
 const ARCGIS_BASE_URL =
   "https://services2.arcgis.com/o1LYr96CpFkfsDJS/arcgis/rest/services/Crime_Map/FeatureServer/0/query";
@@ -22,6 +25,35 @@ function requiredEnv(name: string): string {
   return value;
 }
 
+type LogLevel = "info" | "warn" | "error";
+
+function log(
+  event: string,
+  fields: Record<string, unknown> = {},
+  level: LogLevel = "info",
+) {
+  console.log(JSON.stringify({
+    event,
+    timestamp: new Date().toISOString(),
+    ...fields,
+  }));
+
+  // Sentry log attributes must be string | number | boolean.
+  const attributes: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (value instanceof Date) attributes[key] = value.toISOString();
+    else if (
+      typeof value === "string" || typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
+      attributes[key] = value;
+    } else if (value !== undefined && value !== null) {
+      attributes[key] = String(value);
+    }
+  }
+  Sentry.logger[level](event, attributes);
+}
+
 async function fetchPage(
   startDate: Date,
   endDate: Date,
@@ -29,57 +61,135 @@ async function fetchPage(
 ): Promise<ArcgisPage> {
   const params = buildArcgisQueryParams(startDate, endDate, offset);
   const url = `${ARCGIS_BASE_URL}?${new URLSearchParams(params)}`;
-  const response = await fetch(url);
-  return await response.json();
-}
-
-async function runSync(startDate: Date, endDate: Date): Promise<number> {
-  const attributes = await fetchAllFeatures(
-    (offset) => fetchPage(startDate, endDate, offset),
-    (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  return await Sentry.startSpan(
+    {
+      name: "GET Crime_Map features",
+      op: "http.client",
+      attributes: { "arcgis.offset": offset },
+    },
+    async () => {
+      const response = await fetch(url);
+      if (!response.ok) {
+        throw new Error(
+          `ArcGIS request failed: ${response.status} ${response.statusText}`,
+        );
+      }
+      return await response.json();
+    },
   );
-  const rows = attributes.map(mapFeatureToRow);
-  await upsertRows(db, rows);
-  return rows.length;
 }
 
-async function runScheduledSync(): Promise<{
+async function runSync(
+  source: string,
+  startDate: Date,
+  endDate: Date,
+): Promise<number> {
+  const startedAt = performance.now();
+  log("sync.start", { source, startDate, endDate });
+
+  try {
+    const attributes = await fetchAllFeatures(
+      (offset) => fetchPage(startDate, endDate, offset),
+      (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    );
+    const rows = attributes.map(mapFeatureToRow);
+    await Sentry.startSpan(
+      {
+        name: "upsert crime rows",
+        op: "db.query",
+        attributes: { "db.row_count": rows.length },
+      },
+      () => upsertRows(db, rows),
+    );
+
+    log("sync.complete", {
+      source,
+      startDate,
+      endDate,
+      count: rows.length,
+      durationMs: Math.round(performance.now() - startedAt),
+    });
+    return rows.length;
+  } catch (error) {
+    log("sync.error", {
+      source,
+      startDate,
+      endDate,
+      durationMs: Math.round(performance.now() - startedAt),
+      error: error instanceof Error ? error.message : String(error),
+    }, "error");
+    throw error;
+  }
+}
+
+async function runScheduledSync(source: string): Promise<{
   count: number;
   startDate: Date;
   endDate: Date;
 }> {
+  const latestDate = await getLatestDate(db);
   const { startDate, endDate } = computeSyncWindow(
-    await getLatestDate(db),
+    latestDate,
     new Date(),
     DEFAULT_LOOKBACK_DAYS,
     BACKFILL_FLOOR,
   );
-  const count = await runSync(startDate, endDate);
+  const count = await runSync(source, startDate, endDate);
   return { count, startDate, endDate };
 }
 
-Deno.cron("hrps-weekly-sync", "0 18 * * *", async () => {
-  const { count, startDate, endDate } = await runScheduledSync();
-  console.log(
-    `Synced ${count} incidents from ${startDate.toISOString()} to ${endDate.toISOString()}`,
+Deno.cron("hrps-daily-sync", "0 18 * * *", async () => {
+  // Only the production timeline should run the schedule automatically —
+  // preview/branch deploys share the cron trigger but shouldn't sync on it.
+  // Local dev has no DENO_TIMELINE either, so this also skips locally; use
+  // the HTTP endpoint to trigger a sync manually on any of those.
+  if (!shouldRunScheduledSync(Deno.env.get("DENO_TIMELINE"))) {
+    log("cron.skipped", { reason: "not production" });
+    return;
+  }
+
+  await Sentry.startSpan(
+    { name: "hrps-daily-sync", op: "task" },
+    () => runScheduledSync("cron"),
   );
 });
 
 Deno.serve(async (request) => {
-  if (!isAuthorized(request, requiredEnv("PIPELINE_ADMIN_SECRET"))) {
-    return new Response("Unauthorized", { status: 401 });
-  }
-
   const url = new URL(request.url);
-  const override = parseOverrideParams(url);
 
-  if (!override) {
-    const { count, startDate, endDate } = await runScheduledSync();
-    return Response.json({ synced: count, startDate, endDate });
-  }
+  // Deno's Sentry SDK doesn't auto-instrument Deno.serve, so the request
+  // boundary is wrapped manually to get an http.server trace at all.
+  return await Sentry.startSpan(
+    { name: `${request.method} ${url.pathname}`, op: "http.server" },
+    async (span) => {
+      if (!isAuthorized(request, requiredEnv("PIPELINE_ADMIN_SECRET"))) {
+        log(
+          "auth.rejected",
+          { method: request.method, path: url.pathname },
+          "warn",
+        );
+        Sentry.setHttpStatus(span, 401);
+        return new Response("Unauthorized", { status: 401 });
+      }
 
-  const { startDate, endDate } = clampStartToFloor(override, BACKFILL_FLOOR);
-  const count = await runSync(startDate, endDate);
+      const override = parseOverrideParams(url);
 
-  return Response.json({ synced: count, startDate, endDate });
+      if (!override) {
+        const { count, startDate, endDate } = await runScheduledSync(
+          "http:default",
+        );
+        Sentry.setHttpStatus(span, 200);
+        return Response.json({ synced: count, startDate, endDate });
+      }
+
+      const { startDate, endDate } = clampStartToFloor(
+        override,
+        BACKFILL_FLOOR,
+      );
+      const count = await runSync("http:override", startDate, endDate);
+
+      Sentry.setHttpStatus(span, 200);
+      return Response.json({ synced: count, startDate, endDate });
+    },
+  );
 });
