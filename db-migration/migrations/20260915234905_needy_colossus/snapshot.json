@@ -1,0 +1,136 @@
+{
+  "version": "8",
+  "dialect": "postgres",
+  "id": "b14b7e40-ff7a-48be-9a86-526f3b43f13b",
+  "prevIds": [
+    "00000000-0000-0000-0000-000000000000"
+  ],
+  "ddl": [
+    {
+      "name": "safe_streets_halton",
+      "entityType": "schemas"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "hrps_data",
+      "entityType": "tables",
+      "schema": "safe_streets_halton"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "case_no",
+      "entityType": "columns",
+      "schema": "safe_streets_halton",
+      "table": "hrps_data"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "date",
+      "entityType": "columns",
+      "schema": "safe_streets_halton",
+      "table": "hrps_data"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "description",
+      "entityType": "columns",
+      "schema": "safe_streets_halton",
+      "table": "hrps_data"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "location",
+      "entityType": "columns",
+      "schema": "safe_streets_halton",
+      "table": "hrps_data"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "city",
+      "entityType": "columns",
+      "schema": "safe_streets_halton",
+      "table": "hrps_data"
+    },
+    {
+      "type": "double precision",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "latitude",
+      "entityType": "columns",
+      "schema": "safe_streets_halton",
+      "table": "hrps_data"
+    },
+    {
+      "type": "double precision",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "longitude",
+      "entityType": "columns",
+      "schema": "safe_streets_halton",
+      "table": "hrps_data"
+    },
+    {
+      "type": "varchar(255)",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "globalId",
+      "entityType": "columns",
+      "schema": "safe_streets_halton",
+      "table": "hrps_data"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "globalId"
+      ],
+      "nullsNotDistinct": false,
+      "name": "hrps_data_globalId_key",
+      "schema": "safe_streets_halton",
+      "table": "hrps_data",
+      "entityType": "uniques"
+    }
+  ],
+  "renames": []
+}

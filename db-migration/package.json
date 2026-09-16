@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "description": "Node-only tooling for the MySQL -> Postgres data migration. The app itself runs on Deno (see deno.json at the repo root); this file exists solely because drizzle-kit is a Node CLI.",
+  "scripts": {
+    "generate": "NODE_PATH=./node_modules drizzle-kit generate",
+    "migrate": "NODE_PATH=./node_modules drizzle-kit migrate"
+  },
+  "devDependencies": {
+    "drizzle-kit": "1.0.0-rc.4",
+    "drizzle-orm": "1.0.0-rc.4",
+    "postgres": "^3.4.9"
+  }
+}
