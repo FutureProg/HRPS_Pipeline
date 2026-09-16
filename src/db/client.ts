@@ -1,12 +1,17 @@
-import { drizzle } from "drizzle-orm/mysql2";
+import { drizzle } from "drizzle-orm/postgres-js";
 import { getTableColumns, max, sql } from "drizzle-orm";
-import mysql2 from "mysql2";
+import postgres from "postgres";
 import { hrpsData } from "./schema.ts";
 import type { HrpsRow } from "../map_feature.ts";
 
-export function createDb(databaseUrl: string) {
-  const pool = mysql2.createPool({ uri: databaseUrl, timezone: "Z" });
-  return drizzle({ client: pool });
+export function createDb(
+  databaseUrl: string,
+  options: { ssl?: postgres.Options<Record<string, never>>["ssl"] } = {
+    ssl: "require",
+  },
+) {
+  const client = postgres(databaseUrl, { ssl: options.ssl });
+  return drizzle({ client });
 }
 
 export type Db = ReturnType<typeof createDb>;
@@ -20,7 +25,7 @@ const { globalId: _globalId, ...updatableColumns } = getTableColumns(
 const UPDATE_SET = Object.fromEntries(
   Object.entries(updatableColumns).map((
     [key, column],
-  ) => [key, sql`values(${column})`]),
+  ) => [key, sql.raw(`excluded."${column.name}"`)]),
 );
 
 export async function upsertRows(db: Db, rows: HrpsRow[]): Promise<void> {
@@ -29,7 +34,7 @@ export async function upsertRows(db: Db, rows: HrpsRow[]): Promise<void> {
   await db
     .insert(hrpsData)
     .values(rows)
-    .onDuplicateKeyUpdate({ set: UPDATE_SET });
+    .onConflictDoUpdate({ target: hrpsData.globalId, set: UPDATE_SET });
 }
 
 export async function getLatestDate(db: Db): Promise<Date | null> {

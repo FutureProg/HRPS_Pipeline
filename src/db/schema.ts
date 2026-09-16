@@ -1,21 +1,20 @@
 import {
-  double,
-  mysqlTable,
+  doublePrecision,
+  pgSchema,
   text,
   timestamp,
   varchar,
-} from "drizzle-orm/mysql-core";
+} from "drizzle-orm/pg-core";
 
-// The unique constraint on globalId (hrps_data_unique_globalId) already exists in the
-// database and is what onDuplicateKeyUpdate relies on; it's not redeclared here since
-// this project doesn't run drizzle-kit migrations against this table.
-export const hrpsData = mysqlTable("hrps_data", {
+export const safeStreetsHalton = pgSchema("safe_streets_halton");
+
+export const hrpsData = safeStreetsHalton.table("hrps_data", {
   caseNo: text("case_no"),
-  date: timestamp().onUpdateNow().notNull(),
+  date: timestamp({ withTimezone: true }).notNull(),
   description: text().notNull(),
   location: text(),
   city: text(),
-  latitude: double().notNull(),
-  longitude: double().notNull(),
-  globalId: varchar({ length: 255 }).notNull(),
+  latitude: doublePrecision().notNull(),
+  longitude: doublePrecision().notNull(),
+  globalId: varchar({ length: 255 }).notNull().unique(),
 });
