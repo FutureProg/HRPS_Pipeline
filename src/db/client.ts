@@ -1,5 +1,5 @@
-import { drizzle } from "drizzle-orm/postgres-js";
-import { getTableColumns, max, sql } from "drizzle-orm";
+import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { getColumns, max, sql, type EmptyRelations } from "drizzle-orm";
 import postgres from "postgres";
 import { hrpsData } from "./schema.ts";
 import type { HrpsRow } from "../map_feature.ts";
@@ -9,7 +9,7 @@ export function createDb(
   options: { ssl?: postgres.Options<Record<string, never>>["ssl"] } = {
     ssl: "require",
   },
-) {
+): PostgresJsDatabase<EmptyRelations> & { $client: postgres.Sql<{}>; } {
   const client = postgres(databaseUrl, { ssl: options.ssl });
   return drizzle({ client });
 }
@@ -19,7 +19,7 @@ export type Db = ReturnType<typeof createDb>;
 // Every column except the globalId we upsert on gets refreshed from the
 // incoming row; deriving this from the table itself means adding or renaming
 // an hrps_data column doesn't require touching this file too.
-const { globalId: _globalId, ...updatableColumns } = getTableColumns(
+const { globalId: _globalId, ...updatableColumns } = getColumns(
   hrpsData,
 );
 const UPDATE_SET = Object.fromEntries(
