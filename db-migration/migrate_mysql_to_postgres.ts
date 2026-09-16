@@ -89,6 +89,9 @@ async function main() {
     console.log(`Done. Migrated ${migrated} rows.`);
   } finally {
     await source.end();
+    // postgres-js keeps its connection pool open otherwise, which leaves
+    // the process hanging indefinitely after the migration finishes.
+    await target.$client.end();
   }
 }
 
