@@ -1,27 +1,28 @@
 import { assertEquals } from "@std/assert";
 import { afterAll, beforeAll, describe, it } from "@std/testing/bdd";
 import {
-  MySqlContainer,
-  type StartedMySqlContainer,
-} from "@testcontainers/mysql";
+  type StartedPostgreSqlContainer,
+  PostgreSqlContainer,
+} from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
+import postgres from "postgres";
 import { createDb, type Db, getLatestDate, upsertRows } from "./client.ts";
 import { hrpsData } from "./schema.ts";
 import type { HrpsRow } from "../map_feature.ts";
 
-// Matches the real safe_streets_halton.hrps_data DDL, minus the ON UPDATE
-// CURRENT_TIMESTAMP clause (irrelevant to what these tests exercise).
-const CREATE_TABLE_SQL = `
-  CREATE TABLE hrps_data (
+// Matches the real safe_streets_halton.hrps_data DDL produced by the
+// drizzle-kit migration in ./migrations.
+const CREATE_SCHEMA_SQL = `
+  CREATE SCHEMA IF NOT EXISTS safe_streets_halton;
+  CREATE TABLE safe_streets_halton.hrps_data (
     case_no text,
-    date timestamp NOT NULL,
+    date timestamp with time zone NOT NULL,
     description text NOT NULL,
     location text,
     city text,
-    latitude double NOT NULL,
-    longitude double NOT NULL,
-    globalID varchar(255) NOT NULL,
-    UNIQUE KEY hrps_data_unique_globalId (globalID)
+    latitude double precision NOT NULL,
+    longitude double precision NOT NULL,
+    "globalId" varchar(255) NOT NULL UNIQUE
   )
 `;
 
@@ -42,17 +43,15 @@ describe("db/client (integration)", {
   sanitizeResources: false,
   sanitizeOps: false,
 }, () => {
-  let container: StartedMySqlContainer;
+  let container: StartedPostgreSqlContainer;
   let db: Db;
 
   beforeAll(async () => {
-    container = await new MySqlContainer("mysql:8.0.31").withDatabase(
-      "hrps_test",
-    ).start();
-    await container.executeQuery(
-      `USE ${container.getDatabase()}; ${CREATE_TABLE_SQL}`,
-    );
-    db = createDb(container.getConnectionUri());
+    container = await new PostgreSqlContainer("postgres:16").start();
+    const setupClient = postgres(container.getConnectionUri());
+    await setupClient.unsafe(CREATE_SCHEMA_SQL);
+    await setupClient.end();
+    db = createDb(container.getConnectionUri(), { ssl: false });
   });
 
   afterAll(async () => {
