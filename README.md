@@ -9,8 +9,6 @@ It's the data-collection counterpart to
 [safe-streets-halton-data-dashboard](https://github.com/FutureProg/safe-streets-halton-data-dashboard),
 a Next.js app that maps this incident data for the public. This repo doesn't
 serve the dashboard's UI or API — it just keeps the underlying data current.
-See [Relationship to the dashboard](#relationship-to-the-dashboard) below for
-the current state of that wiring.
 
 ## How it works
 
@@ -63,16 +61,6 @@ Every run computes a `[startDate, endDate]` window to query
   params it runs an admin override for that explicit range (still clamped to
   the backfill floor). This is also how a sync is triggered outside of
   production, since the cron job won't fire there.
-
-## Relationship to the dashboard
-
-This pipeline is intended to be consumed by the
-[safe-streets-halton-data-dashboard](https://github.com/FutureProg/safe-streets-halton-data-dashboard)
-project, which reads incident data to render it on a public map. This repo
-only populates `safe_streets_halton.hrps_data` in Postgres — whether and how
-the dashboard currently reads from that table isn't something this repo can
-verify on its own; check the dashboard repo directly for its current data
-source.
 
 ## Tech stack
 
