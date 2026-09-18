@@ -10,6 +10,22 @@ It's the data-collection counterpart to
 a Next.js app that maps this incident data for the public. This repo doesn't
 serve the dashboard's UI or API — it just keeps the underlying data current.
 
+## Architecture flow
+
+```mermaid
+flowchart TD
+  Cron["Deno.cron<br/>daily production sync"] --> Window["computeSyncWindow<br/>default trailing 7-day window"]
+  Admin["Deno.serve<br/>admin HTTP trigger"] --> Auth["Check admin secret"]
+  Auth --> Override{"Date override params?"}
+  Override -- No --> Window
+  Override -- Yes --> Clamp["Clamp requested range<br/>to 2023-12-01 floor"]
+  Window --> Query["Build ArcGIS query params"]
+  Clamp --> Query
+  Query --> Fetch["Fetch paginated ArcGIS features"]
+  Fetch --> Validate["Validate + normalize features<br/>into HrpsRow"]
+  Validate --> Upsert["Upsert rows into Postgres<br/>safe_streets_halton.hrps_data"]
+```
+
 ## How it works
 
 1. **Fetch** — `buildArcgisQueryParams` (`src/arcgis_query.ts`) builds a
