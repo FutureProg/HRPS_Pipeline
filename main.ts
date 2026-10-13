@@ -11,11 +11,14 @@ import {
 import { createDb, getLatestDate, upsertRows } from "./src/db/client.ts";
 import { clampStartToFloor } from "./src/date_range.ts";
 import { shouldRunScheduledSync } from "./src/cron_gate.ts";
+import { captureAndRethrow } from "./src/capture_errors.ts";
 
 const ARCGIS_BASE_URL =
   "https://services2.arcgis.com/o1LYr96CpFkfsDJS/arcgis/rest/services/Crime_Map/FeatureServer/0/query";
 const DEFAULT_LOOKBACK_DAYS = 7;
 const BACKFILL_FLOOR = new Date("2023-12-01T00:00:00.000Z");
+const CRON_NAME = "hrps-daily-sync";
+const CRON_SCHEDULE = "0 18 * * *";
 
 const db = createDb(requiredEnv("DATABASE_URL"));
 
@@ -138,7 +141,7 @@ async function runScheduledSync(source: string): Promise<{
   return { count, startDate, endDate };
 }
 
-Deno.cron("hrps-daily-sync", "0 18 * * *", async () => {
+Deno.cron(CRON_NAME, CRON_SCHEDULE, async () => {
   // Only the production timeline should run the schedule automatically —
   // preview/branch deploys share the cron trigger but shouldn't sync on it.
   // Local dev has no DENO_TIMELINE either, so this also skips locally; use
@@ -148,48 +151,59 @@ Deno.cron("hrps-daily-sync", "0 18 * * *", async () => {
     return;
   }
 
-  await Sentry.startSpan(
-    { name: "hrps-daily-sync", op: "task" },
-    () => runScheduledSync("cron"),
-  );
+  // Deno.cron swallows handler errors, so they're reported explicitly.
+  // withMonitor sends Sentry Crons check-ins, which also alerts on a run
+  // that never starts.
+  await captureAndRethrow(Sentry, () =>
+    Sentry.withMonitor(
+      CRON_NAME,
+      () =>
+        Sentry.startSpan(
+          { name: CRON_NAME, op: "task" },
+          () => runScheduledSync("cron"),
+        ),
+      { schedule: { type: "crontab", value: CRON_SCHEDULE } },
+    ));
 });
 
-Deno.serve(async (request) => {
+Deno.serve((request) => {
   const url = new URL(request.url);
 
   // Deno's Sentry SDK doesn't auto-instrument Deno.serve, so the request
-  // boundary is wrapped manually to get an http.server trace at all.
-  return await Sentry.startSpan(
-    { name: `${request.method} ${url.pathname}`, op: "http.server" },
-    async (span) => {
-      if (!isAuthorized(request, requiredEnv("PIPELINE_ADMIN_SECRET"))) {
-        log(
-          "auth.rejected",
-          { method: request.method, path: url.pathname },
-          "warn",
-        );
-        Sentry.setHttpStatus(span, 401);
-        return new Response("Unauthorized", { status: 401 });
-      }
+  // boundary is wrapped manually to get an http.server trace at all, and
+  // handler errors are reported explicitly for the same reason.
+  return captureAndRethrow(Sentry, () =>
+    Sentry.startSpan(
+      { name: `${request.method} ${url.pathname}`, op: "http.server" },
+      async (span) => {
+        if (!isAuthorized(request, requiredEnv("PIPELINE_ADMIN_SECRET"))) {
+          log(
+            "auth.rejected",
+            { method: request.method, path: url.pathname },
+            "warn",
+          );
+          Sentry.setHttpStatus(span, 401);
+          return new Response("Unauthorized", { status: 401 });
+        }
 
-      const override = parseOverrideParams(url);
+        const override = parseOverrideParams(url);
 
-      if (!override) {
-        const { count, startDate, endDate } = await runScheduledSync(
-          "http:default",
+        if (!override) {
+          const { count, startDate, endDate } = await runScheduledSync(
+            "http:default",
+          );
+          Sentry.setHttpStatus(span, 200);
+          return Response.json({ synced: count, startDate, endDate });
+        }
+
+        const { startDate, endDate } = clampStartToFloor(
+          override,
+          BACKFILL_FLOOR,
         );
+        const count = await runSync("http:override", startDate, endDate);
+
         Sentry.setHttpStatus(span, 200);
         return Response.json({ synced: count, startDate, endDate });
-      }
-
-      const { startDate, endDate } = clampStartToFloor(
-        override,
-        BACKFILL_FLOOR,
-      );
-      const count = await runSync("http:override", startDate, endDate);
-
-      Sentry.setHttpStatus(span, 200);
-      return Response.json({ synced: count, startDate, endDate });
-    },
-  );
+      },
+    ));
 });
