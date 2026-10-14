@@ -48,6 +48,8 @@ async function main() {
     requiredEnv("OLD_DATABASE_URL"),
   );
   const target = createDb(requiredEnv("DATABASE_URL"));
+  // One Run start for the whole import, so every row shares the same stamp.
+  const runStart = new Date();
 
   try {
     const [countRows] = await source.query(
@@ -80,7 +82,7 @@ async function main() {
 
       if (rows.length === 0) break;
 
-      await upsertRows(target, rows.map(toHrpsRow));
+      await upsertRows(target, rows.map(toHrpsRow), runStart);
       migrated += rows.length;
       lastGlobalId = rows[rows.length - 1].globalId;
       console.log(`  ${migrated}/${total} rows migrated`);

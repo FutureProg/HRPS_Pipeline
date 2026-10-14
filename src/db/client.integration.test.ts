@@ -142,6 +142,20 @@ describe("db/client (integration)", {
     });
   });
 
+  it("ignores an older run's data when a later-starting run already wrote the row", async () => {
+    const globalId = "88888888-8888-8888-8888-888888888888";
+    await upsertRows(db, [makeRow({ globalId, city: "OAKVILLE" })], RUN_2);
+
+    await upsertRows(db, [makeRow({ globalId, city: "MILTON" })], RUN_1);
+
+    const [stored] = await db.select().from(hrpsData).where(
+      eq(hrpsData.globalId, globalId),
+    );
+    assertEquals(stored.city, "OAKVILLE");
+    assertEquals(stored.insertedAt, RUN_2);
+    assertEquals(stored.updatedAt, RUN_2);
+  });
+
   it("returns the max stored date from getLatestDate", async () => {
     const laterDate = new Date("2030-06-01T00:00:00Z");
     await upsertRows(db, [

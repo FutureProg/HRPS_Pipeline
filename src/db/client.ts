@@ -1,5 +1,5 @@
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { getColumns, max, sql, type EmptyRelations } from "drizzle-orm";
+import { and, getColumns, lte, max, sql, type EmptyRelations } from "drizzle-orm";
 import postgres from "postgres";
 import { hrpsData } from "./schema.ts";
 import type { HrpsRow } from "../map_feature.ts";
@@ -44,7 +44,8 @@ const ANY_DATA_COLUMN_CHANGED = sql.join(
 /**
  * Upserts rows by globalId. `runStart` stamps inserted_at/updated_at; an
  * existing row is only rewritten (and its updated_at bumped) when a data
- * column actually differs, so unchanged re-fetches leave it untouched.
+ * column actually differs, so unchanged re-fetches leave it untouched. A run
+ * that started before the row's last write is ignored for that row.
  */
 export async function upsertRows(
   db: Db,
@@ -65,7 +66,9 @@ export async function upsertRows(
     .onConflictDoUpdate({
       target: hrpsData.globalId,
       set: { ...DATA_COLUMN_UPDATES, updatedAt: runStart },
-      setWhere: ANY_DATA_COLUMN_CHANGED,
+      // Overlapping runs (cron + HTTP) can finish out of order; an older run
+      // must never overwrite what a later-starting run already wrote.
+      setWhere: and(lte(hrpsData.updatedAt, runStart), ANY_DATA_COLUMN_CHANGED),
     });
 }
 
