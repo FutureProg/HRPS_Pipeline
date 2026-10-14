@@ -86,6 +86,7 @@ async function runSync(
   source: string,
   startDate: Date,
   endDate: Date,
+  runStart: Date,
 ): Promise<number> {
   const startedAt = performance.now();
   log("sync.start", { source, startDate, endDate });
@@ -102,7 +103,7 @@ async function runSync(
         op: "db.query",
         attributes: { "db.row_count": rows.length },
       },
-      () => upsertRows(db, rows),
+      () => upsertRows(db, rows, runStart),
     );
 
     log("sync.complete", {
@@ -130,14 +131,15 @@ async function runScheduledSync(source: string): Promise<{
   startDate: Date;
   endDate: Date;
 }> {
+  const runStart = new Date();
   const latestDate = await getLatestDate(db);
   const { startDate, endDate } = computeSyncWindow(
     latestDate,
-    new Date(),
+    runStart,
     DEFAULT_LOOKBACK_DAYS,
     BACKFILL_FLOOR,
   );
-  const count = await runSync(source, startDate, endDate);
+  const count = await runSync(source, startDate, endDate, runStart);
   return { count, startDate, endDate };
 }
 
@@ -196,11 +198,17 @@ Deno.serve((request) => {
           return Response.json({ synced: count, startDate, endDate });
         }
 
+        const runStart = new Date();
         const { startDate, endDate } = clampStartToFloor(
           override,
           BACKFILL_FLOOR,
         );
-        const count = await runSync("http:override", startDate, endDate);
+        const count = await runSync(
+          "http:override",
+          startDate,
+          endDate,
+          runStart,
+        );
 
         Sentry.setHttpStatus(span, 200);
         return Response.json({ synced: count, startDate, endDate });
