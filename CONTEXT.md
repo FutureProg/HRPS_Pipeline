@@ -18,6 +18,25 @@ incident's fields without bumping its timestamp — re-querying and upserting by
 `GlobalID` is how the pipeline catches those in-place edits. _Avoid_: Lookback
 period, date range
 
+**Reported date**: The timestamp HRPS attaches to an incident (the `date`
+column): when HRPS says it happened. Says nothing about when the pipeline
+learned of it. _Avoid_: Timestamp, created date
+
+**Run start**: The single instant a pipeline run begins, captured once before
+any fetching and shared by every incident that run writes. Applies to every
+trigger (cron, HTTP default, Admin override), not just the cron. _Avoid_: Sync
+time, now
+
+**Inserted at**: The Run start of the run that first stored an incident. Never
+changes afterward. Rows that existed before this was tracked carry the
+migration time instead, so that instant is the epoch of tracking.
+
+**Updated at**: The Run start of the most recent run that changed any of an
+incident's data fields (everything except its `GlobalID` and these two
+timestamps). Equals Inserted at until the first real change. A run that
+re-fetches an identical incident leaves it untouched. Together with Inserted at,
+this is how consumers de-duplicate and detect what changed.
+
 **Backfill**: A one-time historical import of incident data from a local export
 (`crime_map_jan_1_2024.geojson`), used only to originally seed the table. Not
 part of the deployed pipeline's ongoing responsibilities — it's a local,
