@@ -22,7 +22,9 @@ const CREATE_SCHEMA_SQL = `
     city text,
     latitude double precision NOT NULL,
     longitude double precision NOT NULL,
-    "globalId" varchar(255) NOT NULL UNIQUE
+    "globalId" varchar(255) NOT NULL UNIQUE,
+    inserted_at timestamp with time zone NOT NULL DEFAULT now(),
+    updated_at timestamp with time zone NOT NULL DEFAULT now()
   )
 `;
 
@@ -91,6 +93,24 @@ describe("db/client (integration)", {
     );
     assertEquals(rows.length, 1);
     assertEquals(rows[0].description, "MVC - FATALITY");
+  });
+
+  it("populates insertedAt/updatedAt on insert and only bumps updatedAt on conflict", async () => {
+    const globalId = "55555555-5555-5555-5555-555555555555";
+    await upsertRows(db, [makeRow({ globalId })]);
+    const [first] = await db.select().from(hrpsData).where(
+      eq(hrpsData.globalId, globalId),
+    );
+    assertEquals(first.insertedAt instanceof Date, true);
+    assertEquals(first.updatedAt instanceof Date, true);
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await upsertRows(db, [makeRow({ globalId, description: "MVC - FATALITY" })]);
+    const [second] = await db.select().from(hrpsData).where(
+      eq(hrpsData.globalId, globalId),
+    );
+    assertEquals(second.insertedAt, first.insertedAt);
+    assertEquals(second.updatedAt > first.updatedAt, true);
   });
 
   it("returns the max stored date from getLatestDate", async () => {

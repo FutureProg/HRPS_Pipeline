@@ -17,4 +17,8 @@ export const hrpsData = safeStreetsHalton.table("hrps_data", {
   latitude: doublePrecision().notNull(),
   longitude: doublePrecision().notNull(),
   globalId: varchar({ length: 255 }).notNull().unique(),
+  insertedAt: timestamp("inserted_at", { withTimezone: true }).notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull()
+    .defaultNow(),
 });
