@@ -22,9 +22,14 @@ const CREATE_SCHEMA_SQL = `
     city text,
     latitude double precision NOT NULL,
     longitude double precision NOT NULL,
-    "globalId" varchar(255) NOT NULL UNIQUE
+    "globalId" varchar(255) NOT NULL UNIQUE,
+    inserted_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL
   )
 `;
+
+const RUN_1 = new Date("2026-02-01T18:00:00Z");
+const RUN_2 = new Date("2026-02-02T18:00:00Z");
 
 function makeRow(overrides: Partial<HrpsRow> & { globalId: string }): HrpsRow {
   return {
@@ -68,7 +73,7 @@ describe("db/client (integration)", {
       description: "MVC - HIT & RUN",
     });
 
-    await upsertRows(db, [row]);
+    await upsertRows(db, [row], RUN_1);
 
     const [stored] = await db.select().from(hrpsData).where(
       eq(hrpsData.globalId, row.globalId),
@@ -80,17 +85,75 @@ describe("db/client (integration)", {
 
   it("updates the existing row instead of duplicating it when globalId matches", async () => {
     const globalId = "22222222-2222-2222-2222-222222222222";
-    await upsertRows(db, [makeRow({ globalId, description: "MVC - PI" })]);
+    await upsertRows(db, [makeRow({ globalId, description: "MVC - PI" })], RUN_1);
 
     await upsertRows(db, [
       makeRow({ globalId, description: "MVC - FATALITY" }),
-    ]);
+    ], RUN_2);
 
     const rows = await db.select().from(hrpsData).where(
       eq(hrpsData.globalId, globalId),
     );
     assertEquals(rows.length, 1);
     assertEquals(rows[0].description, "MVC - FATALITY");
+  });
+
+  describe("insert and update timestamps", () => {
+    const readTimestamps = async (globalId: string) => {
+      const [r] = await db.select({
+        insertedAt: hrpsData.insertedAt,
+        updatedAt: hrpsData.updatedAt,
+      }).from(hrpsData).where(eq(hrpsData.globalId, globalId));
+      return r;
+    };
+
+    it("stamps a new row with the run start for both inserted_at and updated_at", async () => {
+      const globalId = "55555555-5555-5555-5555-555555555555";
+      await upsertRows(db, [makeRow({ globalId })], RUN_1);
+
+      assertEquals(await readTimestamps(globalId), {
+        insertedAt: RUN_1,
+        updatedAt: RUN_1,
+      });
+    });
+
+    it("leaves both timestamps untouched when a later run re-upserts identical data", async () => {
+      const globalId = "66666666-6666-6666-6666-666666666666";
+      await upsertRows(db, [makeRow({ globalId })], RUN_1);
+
+      await upsertRows(db, [makeRow({ globalId })], RUN_2);
+
+      assertEquals(await readTimestamps(globalId), {
+        insertedAt: RUN_1,
+        updatedAt: RUN_1,
+      });
+    });
+
+    it("bumps updated_at but not inserted_at when a data column changes", async () => {
+      const globalId = "77777777-7777-7777-7777-777777777777";
+      await upsertRows(db, [makeRow({ globalId, city: null })], RUN_1);
+
+      await upsertRows(db, [makeRow({ globalId, city: "OAKVILLE" })], RUN_2);
+
+      assertEquals(await readTimestamps(globalId), {
+        insertedAt: RUN_1,
+        updatedAt: RUN_2,
+      });
+    });
+  });
+
+  it("ignores an older run's data when a later-starting run already wrote the row", async () => {
+    const globalId = "88888888-8888-8888-8888-888888888888";
+    await upsertRows(db, [makeRow({ globalId, city: "OAKVILLE" })], RUN_2);
+
+    await upsertRows(db, [makeRow({ globalId, city: "MILTON" })], RUN_1);
+
+    const [stored] = await db.select().from(hrpsData).where(
+      eq(hrpsData.globalId, globalId),
+    );
+    assertEquals(stored.city, "OAKVILLE");
+    assertEquals(stored.insertedAt, RUN_2);
+    assertEquals(stored.updatedAt, RUN_2);
   });
 
   it("returns the max stored date from getLatestDate", async () => {
@@ -104,7 +167,7 @@ describe("db/client (integration)", {
         globalId: "44444444-4444-4444-4444-444444444444",
         date: laterDate,
       }),
-    ]);
+    ], RUN_1);
 
     assertEquals(await getLatestDate(db), laterDate);
   });
