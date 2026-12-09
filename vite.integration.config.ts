@@ -2,14 +2,19 @@ import { defineConfig, mergeConfig } from "vite-plus";
 import base from "./vite.config.ts";
 
 // Testcontainers-backed tests. They need Docker, so they are not part of `vp test`.
-export default mergeConfig(
+const config = mergeConfig(
   base,
   defineConfig({
     test: {
       include: ["src/**/*.integration.test.ts"],
-      exclude: ["node_modules/**"],
       testTimeout: 120_000,
       hookTimeout: 120_000,
     },
   }),
 );
+
+// mergeConfig concatenates arrays, so the base config's exclude of `*.integration.test.ts`
+// would survive the merge and the run would find no tests. Replace it.
+config.test = { ...config.test, exclude: ["node_modules/**"] };
+
+export default config;

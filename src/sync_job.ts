@@ -15,6 +15,9 @@ import {
 export type LogLevel = "info" | "warn" | "error";
 export type Logger = (event: string, fields?: Record<string, unknown>, level?: LogLevel) => void;
 
+/** Thrown inside a slice when fetching its next page would pass the per-run page budget. */
+class PageBudgetExhausted extends Error {}
+
 export interface SyncDeps {
   /** Fetches one ArcGIS page (one subrequest). */
   fetchPage: (range: DateRange, offset: number) => Promise<ArcgisPage>;
@@ -65,10 +68,24 @@ export async function runSlicedSync(
         break;
       }
 
-      const attributes = await fetchAllFeatures((offset) => {
-        pages += 1;
-        return deps.fetchPage(slice, offset);
-      }, deps.sleep);
+      let attributes: Record<string, unknown>[];
+      try {
+        attributes = await fetchAllFeatures((offset) => {
+          // A hard cap, not an estimate: a slice that turns out larger than expected must not
+          // push the run past the subrequest limit.
+          if (pages >= SUBREQUEST_BUDGET) throw new PageBudgetExhausted();
+          pages += 1;
+          return deps.fetchPage(slice, offset);
+        }, deps.sleep);
+      } catch (error) {
+        if (error instanceof PageBudgetExhausted) {
+          // Drop the partly fetched slice: only fully fetched slices are stored, so the newest
+          // stored date never moves past a gap.
+          truncated = true;
+          break;
+        }
+        throw error;
+      }
       const rows = attributes.map(mapFeatureToRow);
       await deps.upsert(rows, runStart);
       count += rows.length;

@@ -114,3 +114,22 @@ describe("runOverrideSync", () => {
     assertEquals(upserts.length, 1);
   });
 });
+
+describe("page budget", () => {
+  it("never fetches past the budget even when one slice keeps paginating", async () => {
+    // One slice that always reports more pages.
+    const { deps, upserts, logs } = makeDeps({ pagesPerSlice: 1000 });
+    const result = await runOverrideSync(
+      "http:override",
+      { startDate: day("2026-01-01"), endDate: day("2026-01-20") },
+      deps,
+    );
+
+    assertEquals(result.pages, 44);
+    assertEquals(result.truncated, true);
+    // The oversized slice was dropped whole, nothing stored, nothing claimed as complete.
+    assertEquals(upserts.length, 0);
+    assertEquals(result.completedThrough, null);
+    assertEquals(logs.includes("sync.truncated"), true);
+  });
+});
