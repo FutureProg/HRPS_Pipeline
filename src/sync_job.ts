@@ -1,4 +1,5 @@
 import type { DateRange } from "./date_range.ts";
+import { describeError } from "./describe_error.ts";
 import { type ArcgisPage, fetchAllFeatures } from "./arcgis_fetch.ts";
 import { mapFeatureToRow, type HrpsRow } from "./map_feature.ts";
 import { sliceRange } from "./slices.ts";
@@ -100,6 +101,8 @@ export async function runSlicedSync(
         pages,
         durationMs: deps.now().getTime() - startedAt,
         error: error instanceof Error ? error.message : String(error),
+        // The Postgres reason lives in the cause chain, not the message.
+        errorDetail: JSON.stringify(describeError(error)),
       },
       "error",
     );

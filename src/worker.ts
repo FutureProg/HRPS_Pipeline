@@ -4,6 +4,7 @@ import { getLatestDate, upsertRows } from "./db/client.ts";
 import { buildArcgisQueryParams } from "./arcgis_query.ts";
 import { ARCGIS_BASE_URL, CRON_NAME, DAILY_SYNC_SCHEDULE } from "./constants.ts";
 import { isAuthorized, parseOverrideParams } from "./http_handler_helpers.ts";
+import { describeError } from "./describe_error.ts";
 import { log } from "./log.ts";
 import { runOverrideSync, runScheduledSync, type SyncDeps, type SyncResult } from "./sync_job.ts";
 
@@ -78,6 +79,20 @@ function summarize(result: SyncResult) {
   };
 }
 
+/**
+ * Runs an admin sync and answers with its summary. On failure the run has already logged
+ * `sync.error` (which Workers Issues picks up), so the caller gets a 500 with the error chain,
+ * including the Postgres reason, instead of Cloudflare's blank error page. Only reachable with
+ * the admin token.
+ */
+async function adminResponse(run: () => Promise<SyncResult>): Promise<Response> {
+  try {
+    return Response.json(summarize(await run()));
+  } catch (error) {
+    return Response.json({ error: describeError(error) }, { status: 500 });
+  }
+}
+
 const handler = {
   // Errors are never swallowed here: a throw fails the invocation, which is what Workers Issues
   // and Sentry's cron monitor report on.
@@ -111,8 +126,9 @@ const handler = {
 
     const override = parseOverrideParams(url);
     if (!override) {
-      const result = await withDeps(env, (deps) => runScheduledSync("http:default", deps));
-      return Response.json(summarize(result));
+      return await adminResponse(() =>
+        withDeps(env, (deps) => runScheduledSync("http:default", deps)),
+      );
     }
 
     if (Number.isNaN(override.startDate.getTime()) || Number.isNaN(override.endDate.getTime())) {
@@ -120,8 +136,9 @@ const handler = {
         status: 400,
       });
     }
-    const result = await withDeps(env, (deps) => runOverrideSync("http:override", override, deps));
-    return Response.json(summarize(result));
+    return await adminResponse(() =>
+      withDeps(env, (deps) => runOverrideSync("http:override", override, deps)),
+    );
   },
 } satisfies ExportedHandler<Env>;
 
