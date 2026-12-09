@@ -126,3 +126,28 @@ touching a real database or network.
 `src/db/client.integration.test.ts` spins up a real Postgres instance via
 Testcontainers to exercise `upsertRows`/`getLatestDate` against the actual
 schema, and is excluded from the default `test` task since it needs Docker.
+
+## Cloudflare Worker (migration in progress)
+
+This repo is moving from Deno Deploy to a Cloudflare Worker. Until cutover both exist side by
+side on the `chore/cloudflare-migration` branch: `main.ts` is the Deno entry and `src/worker.ts`
+is the Worker entry, sharing the modules under `src/`.
+
+```sh
+pnpm install
+pnpm exec vp test run        # unit tests (also runs the Deno-style tests via test-shims/)
+pnpm exec vp check           # format, lint, type check
+pnpm exec cf build           # bundle the Worker
+pnpm exec cf deploy          # deploy (needs HYPERDRIVE_ID, see cloudflare.config.ts)
+```
+
+- Cron: `0 18 * * *` UTC, same as before. It runs before open-data-sync's 19:00 UTC refresh.
+- Database: a Hyperdrive binding (`HYPERDRIVE`); the Hyperdrive config holds the CA and a writer user.
+- Secrets (set after the first deploy): `PIPELINE_ADMIN_SECRET` for the admin endpoint, `SENTRY_DSN`.
+  With no admin secret set the endpoint answers 503.
+- Admin endpoint: `GET /?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` with `Authorization: Bearer <secret>`.
+  Ranges are fetched in 30-day slices, oldest first, and a run stops before it would exceed
+  50 subrequests (the Workers Free limit). If the answer has `"truncated": true`, call again with
+  `start_date` set to `completedThrough`.
+- Observability: Workers Logs and Issues are on. Errors are never swallowed. Sentry stays on through
+  the move and is replaced by Effect tracing in a later phase.
