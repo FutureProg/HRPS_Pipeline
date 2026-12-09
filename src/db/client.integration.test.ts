@@ -48,19 +48,29 @@ describe("db/client (integration)", {
   sanitizeResources: false,
   sanitizeOps: false,
 }, () => {
-  let container: StartedPostgreSqlContainer;
+  // CI points TEST_DATABASE_URL at a Postgres service container. Without it the tests start
+  // their own container with Docker, so the same files run locally and in CI.
+  let container: StartedPostgreSqlContainer | undefined;
   let db: Db;
 
   beforeAll(async () => {
-    container = await new PostgreSqlContainer("postgres:16").start();
-    const setupClient = postgres(container.getConnectionUri());
+    const externalUrl = process.env.TEST_DATABASE_URL;
+    let connectionUri = externalUrl;
+    if (connectionUri === undefined) {
+      container = await new PostgreSqlContainer("postgres:16").start();
+      connectionUri = container.getConnectionUri();
+    }
+    const setupClient = postgres(connectionUri);
+    // The schema is rebuilt every run so a shared database never carries rows over.
+    await setupClient.unsafe("DROP SCHEMA IF EXISTS safe_streets_halton CASCADE");
     await setupClient.unsafe(CREATE_SCHEMA_SQL);
     await setupClient.end();
-    db = createDb(container.getConnectionUri(), { ssl: false });
+    db = createDb(connectionUri, { ssl: false });
   });
 
   afterAll(async () => {
-    await container.stop();
+    await db.$client.end();
+    await container?.stop();
   });
 
   it("returns null from getLatestDate when the table is empty", async () => {
