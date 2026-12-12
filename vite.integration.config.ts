@@ -15,6 +15,10 @@ const config = mergeConfig(
 
 // mergeConfig concatenates arrays, so the base config's exclude of `*.integration.test.ts`
 // would survive the merge and the run would find no tests. Replace it.
-config.test = { ...config.test, exclude: ["node_modules/**"] };
+config.test = {
+  ...config.test,
+  include: ["src/**/*.integration.test.ts"],
+  exclude: ["node_modules/**"],
+};
 
 export default config;
