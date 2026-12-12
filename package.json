@@ -9,6 +9,7 @@
     "build": "cf build",
     "test": "vp test run",
     "test:integration": "vp test run --config vite.integration.config.ts",
+    "test:workers": "vp test run --config vite.workers.config.ts",
     "check": "vp check",
     "typecheck": "cf workers types && tsc --noEmit",
     "prepare": "vp config",
@@ -22,6 +23,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.0-beta.v.10",
+    "@cloudflare/vitest-plugin": "^1.11.3",
     "@cloudflare/workers-types": "^4",
     "@testcontainers/postgresql": "^11.14.0",
     "@types/node": "^26.6.5",
