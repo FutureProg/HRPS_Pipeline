@@ -1,7 +1,7 @@
 // Maps Deno's @std/testing/bdd onto Vitest so existing tests run unchanged.
 import { describe as vitestDescribe } from "vite-plus/test";
 
-export { afterAll, beforeAll, it, vi } from "vite-plus/test";
+export { afterAll, afterEach, beforeAll, beforeEach, it, vi } from "vite-plus/test";
 
 type Body = () => void;
 
