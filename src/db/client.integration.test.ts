@@ -55,6 +55,10 @@ describe("db/client (integration)", {
 
   beforeAll(async () => {
     const externalUrl = process.env.TEST_DATABASE_URL;
+    // The schema is dropped below, so refuse anything that is not a local throwaway database.
+    if (externalUrl && !["localhost", "127.0.0.1"].includes(new URL(externalUrl).hostname)) {
+      throw new Error("TEST_DATABASE_URL must point at a local throwaway database (localhost)");
+    }
     let connectionUri = externalUrl;
     if (connectionUri === undefined) {
       container = await new PostgreSqlContainer("postgres:16").start();

@@ -40,3 +40,5 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run test:integration
+      # The real Worker running in workerd, with the same Postgres behind its Hyperdrive binding.
+      - run: pnpm run test:workers

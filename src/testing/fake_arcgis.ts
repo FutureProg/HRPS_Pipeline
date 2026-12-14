@@ -80,6 +80,8 @@ export function createFakeArcgis(records: FakeRecord[], options: FakeArcgisOptio
     /** Same shape as `SyncDeps.fetchPage`, built from the real query parameters. */
     fetchPage: (range: DateRange, offset: number): Promise<ArcgisPage> =>
       Promise.resolve(query(buildArcgisQueryParams(range.startDate, range.endDate, offset))),
+    /** Answers a request to the real ArcGIS URL, for tests that replace global `fetch`. */
+    handleUrl: (url: string): ArcgisPage => query(Object.fromEntries(new URL(url).searchParams)),
     get requestCount() {
       return requestCount;
     },
