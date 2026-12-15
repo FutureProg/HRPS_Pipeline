@@ -14,3 +14,6 @@ export const SUBREQUEST_BUDGET = 44;
 export const SLICE_DAYS = 30;
 // Most pages one slice should ever need (a 30-day slice is normally 2 to 4 pages of 100).
 export const SLICE_MAX_PAGES = 8;
+
+// The database the Hyperdrive config must point at. The health check fails when it does not.
+export const EXPECTED_DATABASE = "safe_streets_halton";
