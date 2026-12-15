@@ -9,6 +9,8 @@ const config = mergeConfig(
       include: ["src/**/*.integration.test.ts"],
       testTimeout: 120_000,
       hookTimeout: 120_000,
+      // CI shares one Postgres between files, and each file rebuilds the schema.
+      fileParallelism: false,
     },
   }),
 );
