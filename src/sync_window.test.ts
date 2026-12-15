@@ -1,6 +1,15 @@
 import { assertEquals } from "@std/assert";
 import { describe, it } from "@std/testing/bdd";
+import fc from "fast-check";
 import { computeSyncWindow } from "./sync_window.ts";
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const FLOOR = new Date("2023-12-01T00:00:00.000Z");
+const dateArb = fc.date({
+  min: new Date("2023-01-01T00:00:00Z"),
+  max: new Date("2028-01-01T00:00:00Z"),
+  noInvalidDate: true,
+});
 
 describe("computeSyncWindow", () => {
   it("fetches a trailing window of `days` back from today when the table is empty", () => {
@@ -81,5 +90,37 @@ describe("computeSyncWindow", () => {
       startDate: new Date("2026-09-05T00:00:00Z"),
       endDate: today,
     });
+  });
+});
+
+describe("computeSyncWindow (properties)", () => {
+  it("ends today, never starts before the floor, and never leaves a gap after the newest stored date", () => {
+    fc.assert(
+      fc.property(
+        fc.option(dateArb, { nil: null }),
+        dateArb,
+        fc.integer({ min: 1, max: 30 }),
+        (latest, today, days) => {
+          const w = computeSyncWindow(latest, today, days, FLOOR);
+          if (w.endDate.getTime() !== today.getTime()) return false;
+          if (w.startDate < FLOOR && today >= FLOOR) return false;
+          // Unless the 365-day cap or the floor applies, everything after the newest stored
+          // record is inside the window.
+          const capped =
+            latest !== null && (today.getTime() - latest.getTime()) / MS_PER_DAY >= 365;
+          if (
+            latest !== null &&
+            !capped &&
+            latest <= today &&
+            w.startDate > latest &&
+            latest >= FLOOR
+          ) {
+            // Caught up: the trailing window must still reach back at least `days` days.
+            return w.startDate.getTime() <= today.getTime() - days * MS_PER_DAY;
+          }
+          return true;
+        },
+      ),
+    );
   });
 });

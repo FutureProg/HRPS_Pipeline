@@ -1,32 +1,11 @@
+import fc from "fast-check";
 import { assertEquals } from "@std/assert";
 import { afterAll, beforeAll, describe, it } from "@std/testing/bdd";
-import {
-  type StartedPostgreSqlContainer,
-  PostgreSqlContainer,
-} from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
-import postgres from "postgres";
-import { createDb, type Db, getLatestDate, upsertRows } from "./client.ts";
+import { eq, getColumns } from "drizzle-orm";
+import { startTestDatabase, type TestDatabase } from "../testing/test_database.ts";
+import { type Db, getLatestDate, upsertRows } from "./client.ts";
 import { hrpsData } from "./schema.ts";
 import type { HrpsRow } from "../map_feature.ts";
-
-// Matches the real safe_streets_halton.hrps_data DDL produced by the
-// drizzle-kit migration in ./migrations.
-const CREATE_SCHEMA_SQL = `
-  CREATE SCHEMA IF NOT EXISTS safe_streets_halton;
-  CREATE TABLE safe_streets_halton.hrps_data (
-    case_no text,
-    date timestamp with time zone NOT NULL,
-    description text NOT NULL,
-    location text,
-    city text,
-    latitude double precision NOT NULL,
-    longitude double precision NOT NULL,
-    "globalId" varchar(255) NOT NULL UNIQUE,
-    inserted_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL
-  )
-`;
 
 const RUN_1 = new Date("2026-02-01T18:00:00Z");
 const RUN_2 = new Date("2026-02-02T18:00:00Z");
@@ -48,19 +27,16 @@ describe("db/client (integration)", {
   sanitizeResources: false,
   sanitizeOps: false,
 }, () => {
-  let container: StartedPostgreSqlContainer;
+  let testDb: TestDatabase;
   let db: Db;
 
   beforeAll(async () => {
-    container = await new PostgreSqlContainer("postgres:16").start();
-    const setupClient = postgres(container.getConnectionUri());
-    await setupClient.unsafe(CREATE_SCHEMA_SQL);
-    await setupClient.end();
-    db = createDb(container.getConnectionUri(), { ssl: false });
+    testDb = await startTestDatabase();
+    db = testDb.db;
   });
 
   afterAll(async () => {
-    await container.stop();
+    await testDb.stop();
   });
 
   it("returns null from getLatestDate when the table is empty", async () => {
@@ -170,5 +146,110 @@ describe("db/client (integration)", {
     ], RUN_1);
 
     assertEquals(await getLatestDate(db), laterDate);
+  });
+
+  it("has the table and columns that schema.ts declares", async () => {
+    // The migrations are the source of truth for production; schema.ts is what the code uses.
+    const actual = await testDb.db.$client`
+      select column_name, is_nullable from information_schema.columns
+      where table_schema = 'safe_streets_halton' and table_name = 'hrps_data'
+      order by column_name`;
+    const declared = Object.values(getColumns(hrpsData))
+      .map((column) => ({ column_name: column.name, is_nullable: column.notNull ? "NO" : "YES" }))
+      .sort((a, b) => a.column_name.localeCompare(b.column_name));
+    assertEquals(
+      actual.map((r) => ({ column_name: r.column_name, is_nullable: r.is_nullable })),
+      declared,
+    );
+  });
+
+  it("stores a batch of 6,000 rows in one statement", async () => {
+    // Postgres allows 65,534 parameters per statement and each row uses 10, so about 6,500 rows
+    // is the ceiling. A 30-day slice is a few hundred, far below it.
+    await db.delete(hrpsData);
+    const rows = Array.from({ length: 6000 }, (_, i) => makeRow({ globalId: `bulk-${i}` }));
+    await upsertRows(db, rows, RUN_1);
+    const [{ count }] = await testDb.db.$client`select count(*)::int as count from safe_streets_halton.hrps_data`;
+    assertEquals(count, 6000);
+  });
+
+  it("fails loudly, and stores nothing, when one batch holds the same globalId twice", async () => {
+    // Postgres refuses to update one row twice in a statement. Paging with tied dates could
+    // produce such a batch, so the run fails instead of silently dropping a record.
+    await db.delete(hrpsData);
+    let thrown: unknown;
+    try {
+      await upsertRows(db, [makeRow({ globalId: "dup" }), makeRow({ globalId: "dup", city: "X" })], RUN_1);
+    } catch (error) {
+      thrown = error;
+    }
+    assertEquals(thrown !== undefined, true);
+    assertEquals((await db.select().from(hrpsData)).length, 0);
+  });
+
+  it("matches a simple model after any sequence of runs (property)", async () => {
+    // The model: a row is inserted on first sight; an existing row changes only when the run
+    // started at or after its last write AND some data column differs; inserted_at never moves.
+    const BASE = Date.parse("2026-03-01T00:00:00Z");
+    // Each id gets one of three whole-row variants, so a re-upsert is often identical (the case
+    // that must not bump updated_at) and sometimes differs in exactly some columns.
+    const VARIANTS = [
+      { caseNo: null, city: null, description: "MVC - PI", location: null, latitude: 43.1, day: 1 },
+      { caseNo: "1", city: "OAKVILLE", description: "MVC - PI", location: "MAIN ST", latitude: 43.1, day: 1 },
+      { caseNo: "1", city: "OAKVILLE", description: "MVC - FATALITY", location: "MAIN ST", latitude: 43.2, day: 2 },
+    ];
+    const rowArb = fc.record({
+      id: fc.constantFrom("a", "b", "c", "d"),
+      variant: fc.integer({ min: 0, max: VARIANTS.length - 1 }),
+    }).map(({ id, variant }) => ({ id, ...VARIANTS[variant] }));
+    const runArb = fc.record({
+      // Run starts are not in order: a later-numbered run can start earlier.
+      minute: fc.integer({ min: 0, max: 20 }),
+      batch: fc.uniqueArray(rowArb, { selector: (r) => r.id, minLength: 1, maxLength: 4 }),
+    });
+
+    await fc.assert(
+      fc.asyncProperty(fc.array(runArb, { minLength: 1, maxLength: 8 }), async (runs) => {
+        await db.delete(hrpsData);
+        type Model = { data: string; inserted: number; updated: number };
+        const model = new Map<string, Model>();
+
+        for (const run of runs) {
+          const runStart = new Date(BASE + run.minute * 60_000);
+          const rows: HrpsRow[] = run.batch.map((r) => ({
+            caseNo: r.caseNo,
+            date: new Date(BASE + r.day * 86_400_000),
+            description: r.description,
+            location: r.location,
+            city: r.city,
+            latitude: r.latitude,
+            longitude: -79.1,
+            globalId: r.id,
+          }));
+          await upsertRows(db, rows, runStart);
+
+          for (const row of rows) {
+            const data = JSON.stringify({ ...row, globalId: undefined });
+            const existing = model.get(row.globalId);
+            if (!existing) {
+              model.set(row.globalId, { data, inserted: runStart.getTime(), updated: runStart.getTime() });
+            } else if (existing.updated <= runStart.getTime() && existing.data !== data) {
+              existing.data = data;
+              existing.updated = runStart.getTime();
+            }
+          }
+        }
+
+        const stored = await db.select().from(hrpsData);
+        assertEquals(stored.length, model.size);
+        for (const row of stored) {
+          const expected = model.get(row.globalId)!;
+          const { insertedAt, updatedAt, globalId: _id, ...rest } = row;
+          assertEquals(JSON.stringify({ ...rest, globalId: undefined }), expected.data);
+          assertEquals([insertedAt.getTime(), updatedAt.getTime()], [expected.inserted, expected.updated]);
+        }
+      }),
+      { numRuns: 40 },
+    );
   });
 });
