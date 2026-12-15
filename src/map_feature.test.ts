@@ -2,7 +2,7 @@ import { assertEquals, assertThrows } from "@std/assert";
 import { describe, it } from "@std/testing/bdd";
 import fc from "fast-check";
 import { ValiError } from "valibot";
-import { mapFeatureToRow } from "./map_feature.ts";
+import { InvalidCoordinatesError, mapFeatureToRow } from "./map_feature.ts";
 
 describe("mapFeatureToRow", () => {
   it("maps ArcGIS attributes to a DB row, trimming description and parsing coordinates", () => {
@@ -67,6 +67,31 @@ describe("mapFeatureToRow", () => {
   });
 });
 
+describe("mapFeatureToRow (bad coordinates)", () => {
+  it("throws InvalidCoordinatesError, naming the record, for an empty or non-numeric coordinate", () => {
+    const base = {
+      CASE_NO: null,
+      DATE: 1760114700000,
+      DESCRIPTION: "MVC - PI",
+      LOCATION: null,
+      CITY: null,
+      Latitude: "43.4",
+      Longitude: "-79.8",
+      GlobalID: "abc",
+    };
+    for (const bad of [{ Latitude: "" }, { Longitude: "n/a" }, { Latitude: "  " }]) {
+      let error: unknown;
+      try {
+        mapFeatureToRow({ ...base, ...bad });
+      } catch (caught) {
+        error = caught;
+      }
+      assertEquals(error instanceof InvalidCoordinatesError, true);
+      assertEquals((error as InvalidCoordinatesError).globalId, "abc");
+    }
+  });
+});
+
 describe("mapFeatureToRow (properties)", () => {
   const featureArb = fc.record({
     CASE_NO: fc.option(fc.string(), { nil: null }),
@@ -97,9 +122,7 @@ describe("mapFeatureToRow (properties)", () => {
     );
   });
 
-  // Known gap, not yet fixed: an empty or non-numeric coordinate string parses to NaN and is
-  // stored. Flip `it.fails` to `it` once we decide to reject such records (or skip and report).
-  it.fails("never returns NaN coordinates: junk text in a coordinate is rejected or parsed to a number", () => {
+  it("never returns NaN coordinates: junk text in a coordinate is rejected or parsed to a number", () => {
     fc.assert(
       fc.property(featureArb, fc.string(), (f, junk) => {
         try {

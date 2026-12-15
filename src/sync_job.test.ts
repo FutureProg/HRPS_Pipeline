@@ -67,6 +67,70 @@ describe("runScheduledSync", () => {
   });
 });
 
+describe("bad coordinates", () => {
+  const withCoordinates = (id: string, Latitude: string, Longitude: string) => ({
+    ...attributes(id),
+    OBJECTID: 7,
+    Latitude,
+    Longitude,
+  });
+
+  function depsWith(features: Record<string, unknown>[]) {
+    const { deps, upserts } = makeDeps({});
+    const logged: { event: string; fields: Record<string, unknown>; level?: string }[] = [];
+    return {
+      upserts,
+      logged,
+      deps: {
+        ...deps,
+        fetchPage: () =>
+          Promise.resolve({
+            features: features.map((attributes) => ({ attributes })),
+            exceededTransferLimit: false,
+          }),
+        log: (event: string, fields: Record<string, unknown> = {}, level?: string) => {
+          logged.push({ event, fields, level });
+        },
+      } as SyncDeps,
+    };
+  }
+
+  it("stores the good records, skips the bad ones and reports them as an error", async () => {
+    const { deps, upserts, logged } = depsWith([
+      withCoordinates("good", "43.5", "-79.8"),
+      withCoordinates("empty", "", "-79.8"),
+      withCoordinates("junk", "43.5", "n/a"),
+    ]);
+
+    const result = await runScheduledSync("cron", deps);
+
+    assertEquals(
+      upserts.flat().map((row) => row.globalId),
+      ["good"],
+    );
+    assertEquals(result.count, 1);
+    assertEquals(result.skipped, 2);
+    const report = logged.find((entry) => entry.event === "sync.records_skipped");
+    assertEquals(report?.level, "error");
+    assertEquals(report?.fields.skipped, 2);
+    assertEquals(
+      ((report?.fields.records ?? []) as { globalId: string }[]).map((r) => r.globalId),
+      ["empty", "junk"],
+    );
+  });
+
+  it("still fails the run when a record has the wrong shape", async () => {
+    const { deps } = depsWith([{ ...attributes("odd"), Latitude: 43.5 }]);
+    let failed = false;
+    try {
+      await runScheduledSync("cron", deps);
+    } catch {
+      failed = true;
+    }
+    assertEquals(failed, true);
+  });
+});
+
 describe("runOverrideSync", () => {
   it("stores slices oldest first so a stop never leaves a gap", async () => {
     // A year of slices at 4 pages each: the budget runs out part way.
@@ -170,6 +234,7 @@ const recordsArb = (maxRecords: number, spanDays: number, minRecords = 0) =>
     )
     .map((items): FakeRecord[] =>
       items.map((item, index) => ({
+        OBJECTID: index + 1,
         GlobalID: `id-${index}`,
         DATE: BASE + item.day * MS_PER_DAY + item.msIntoDay,
         DESCRIPTION: (item.padded ? " " : "") + item.description,
@@ -278,11 +343,10 @@ describe("sync against a fake ArcGIS (properties)", () => {
     );
   });
 
-  // Known risk, not yet fixed: the query sorts by DATE DESC alone, so records that share a DATE
-  // may come back in a different order on each page request, and offset paging then skips or
-  // repeats them. A real server mostly keeps one order, so this is the worst case ArcGIS allows.
-  // Flip `it.fails` to `it` once the query gets a unique tiebreaker (such as OBJECTID).
-  it.fails("survives ties on DATE even when the server reorders them between requests", async () => {
+  // The query sorts by DATE DESC, OBJECTID ASC. Without the unique OBJECTID tiebreak, records
+  // that share a DATE could come back in a different order on each page request, and offset
+  // paging would skip or repeat them. The fake reshuffles ties unless the query pins the order.
+  it("survives ties on DATE even when the server reorders them between requests", async () => {
     await fc.assert(
       fc.asyncProperty(
         // Enough records, and small enough pages, that a page boundary lands inside a tie.

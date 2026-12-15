@@ -25,7 +25,7 @@ describe("buildArcgisQueryParams", () => {
     assertEquals(params.cacheHint, "true");
     assertEquals(params.resultOffset, "200");
     assertEquals(params.resultRecordCount, "100");
-    assertEquals(params.orderByFields, "DATE DESC");
+    assertEquals(params.orderByFields, "DATE DESC, OBJECTID ASC");
     assertEquals(params.outFields, "*");
     assertEquals(params.returnGeometry, "false");
     assertEquals(params.spatialRel, "esriSpatialRelIntersects");

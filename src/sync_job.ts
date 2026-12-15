@@ -1,10 +1,12 @@
 import type { DateRange } from "./date_range.ts";
 import { describeError } from "./describe_error.ts";
 import { type ArcgisPage, fetchAllFeatures } from "./arcgis_fetch.ts";
-import { mapFeatureToRow, type HrpsRow } from "./map_feature.ts";
+import { InvalidCoordinatesError, mapFeatureToRow, type HrpsRow } from "./map_feature.ts";
 import { sliceRange } from "./slices.ts";
 import { computeSyncWindow } from "./sync_window.ts";
 import { clampStartToFloor } from "./date_range.ts";
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 import {
   BACKFILL_FLOOR,
   DEFAULT_LOOKBACK_DAYS,
@@ -38,6 +40,8 @@ export interface SyncResult {
   completedThrough: Date | null;
   /** True when the page budget ran out before the whole range was covered. */
   truncated: boolean;
+  /** Records left out because a coordinate was empty or not a number. */
+  skipped: number;
 }
 
 /**
@@ -61,6 +65,7 @@ export async function runSlicedSync(
   let count = 0;
   let completedThrough: Date | null = null;
   let truncated = false;
+  const skippedRecords: { globalId: string; objectId: unknown; caseNo: unknown }[] = [];
 
   try {
     for (const slice of sliceRange(range, SLICE_DAYS)) {
@@ -87,7 +92,21 @@ export async function runSlicedSync(
         }
         throw error;
       }
-      const rows = attributes.map(mapFeatureToRow);
+      const rows: HrpsRow[] = [];
+      for (const feature of attributes) {
+        try {
+          rows.push(mapFeatureToRow(feature));
+        } catch (error) {
+          // Only a bad coordinate is skipped. Any other mismatch means the service changed
+          // shape, and that must fail the run.
+          if (!(error instanceof InvalidCoordinatesError)) throw error;
+          skippedRecords.push({
+            globalId: error.globalId,
+            objectId: feature.OBJECTID,
+            caseNo: feature.CASE_NO,
+          });
+        }
+      }
       await deps.upsert(rows, runStart);
       count += rows.length;
       completedThrough = slice.endDate;
@@ -115,7 +134,18 @@ export async function runSlicedSync(
     ...range,
     completedThrough,
     truncated,
+    skipped: skippedRecords.length,
   };
+  if (skippedRecords.length > 0) {
+    // An error-level log so Cloudflare Issues picks it up. The ids let someone find the records
+    // in ArcGIS and fix them at the source; the sync will store them once their coordinates
+    // are valid, as long as they are still inside a later run's window.
+    deps.log(
+      "sync.records_skipped",
+      { source, ...range, skipped: skippedRecords.length, records: skippedRecords.slice(0, 20) },
+      "error",
+    );
+  }
   deps.log(
     truncated ? "sync.truncated" : "sync.complete",
     {
@@ -135,7 +165,10 @@ export async function runSlicedSync(
 export async function runScheduledSync(source: string, deps: SyncDeps): Promise<SyncResult> {
   const runStart = deps.now();
   const latestDate = await deps.getLatestDate();
-  const range = computeSyncWindow(latestDate, runStart, DEFAULT_LOOKBACK_DAYS, BACKFILL_FLOOR);
+  const window = computeSyncWindow(latestDate, runStart, DEFAULT_LOOKBACK_DAYS, BACKFILL_FLOOR);
+  // ArcGIS reads `between ... and timestamp 'D'` as D at 00:00, so a window ending today would
+  // leave out everything that happened today. End it at tomorrow's date to take in all of today.
+  const range = { ...window, endDate: new Date(window.endDate.getTime() + MS_PER_DAY) };
   return await runSlicedSync(source, range, runStart, deps);
 }
 

@@ -11,6 +11,14 @@ export interface HrpsRow {
   globalId: string;
 }
 
+/** A record whose latitude or longitude is empty or not a number. The sync skips and reports it. */
+export class InvalidCoordinatesError extends Error {
+  constructor(readonly globalId: string) {
+    super(`record ${globalId} has a coordinate that is not a number`);
+    this.name = "InvalidCoordinatesError";
+  }
+}
+
 const ArcgisFeatureAttributesSchema = v.object({
   CASE_NO: v.nullable(v.string()),
   DATE: v.number(),
@@ -25,14 +33,20 @@ const ArcgisFeatureAttributesSchema = v.object({
 export function mapFeatureToRow(attributes: unknown): HrpsRow {
   const parsed = v.parse(ArcgisFeatureAttributesSchema, attributes);
 
+  const latitude = parseFloat(parsed.Latitude);
+  const longitude = parseFloat(parsed.Longitude);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new InvalidCoordinatesError(parsed.GlobalID);
+  }
+
   return {
     caseNo: parsed.CASE_NO,
     date: new Date(parsed.DATE),
     description: parsed.DESCRIPTION.trim(),
     location: parsed.LOCATION,
     city: parsed.CITY,
-    latitude: parseFloat(parsed.Latitude),
-    longitude: parseFloat(parsed.Longitude),
+    latitude,
+    longitude,
     globalId: parsed.GlobalID,
   };
 }
