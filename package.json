@@ -9,6 +9,7 @@
     "build": "cf build",
     "test": "vp test run",
     "test:integration": "vp test run --config vite.integration.config.ts",
+    "test:contract": "vp test run --config vite.contract.config.ts",
     "test:workers": "vp test run --config vite.workers.config.ts",
     "check": "vp check",
     "typecheck": "cf workers types && tsc --noEmit",

@@ -25,7 +25,12 @@ export default defineConfig({
   },
   test: {
     include: ["src/**/*.test.ts"],
-    exclude: ["**/*.integration.test.ts", "**/*.workers.test.ts", "node_modules/**"],
+    exclude: [
+      "**/*.integration.test.ts",
+      "**/*.workers.test.ts",
+      "**/*.contract.test.ts",
+      "node_modules/**",
+    ],
   },
   fmt: {
     // Files written for the Deno entry keep their `deno fmt` style so merges from main stay
