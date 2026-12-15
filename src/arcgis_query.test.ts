@@ -10,9 +10,7 @@ describe("buildArcgisQueryParams", () => {
     const params = buildArcgisQueryParams(startDate, endDate, 0);
 
     assertEquals(
-      params.where.startsWith(
-        "((date between timestamp '2026-09-05' and timestamp '2026-09-12')",
-      ),
+      params.where.startsWith("((date between timestamp '2026-09-05' and timestamp '2026-09-12')"),
       true,
     );
   });
