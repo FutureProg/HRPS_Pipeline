@@ -48,7 +48,7 @@ begin, not a per-environment setting.
 
 **Admin override**: A manually triggered pipeline run with a caller-supplied
 date range, invoked over HTTP and gated by a bearer token secret. Distinct from
-the routine sync, which runs on its own schedule via `Deno.cron` (not over HTTP)
+the routine sync, which runs on its own schedule via the Worker's cron trigger (not over HTTP)
 and computes its own window automatically; the HTTP endpoint itself requires the
 same bearer token whether or not an override is given, since it's no longer the
 routine sync's trigger. _Avoid_: Manual run, force backfill

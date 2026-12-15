@@ -14,13 +14,11 @@ export function createDb(
   } = {
     ssl: "require",
   },
-): PostgresJsDatabase<EmptyRelations> & { $client: postgres.Sql<{}>; } {
+): PostgresJsDatabase<EmptyRelations> & { $client: postgres.Sql<{}> } {
   const client = postgres(databaseUrl, {
     ssl: options.ssl,
     ...(options.max === undefined ? {} : { max: options.max }),
-    ...(options.fetchTypes === undefined
-      ? {}
-      : { fetch_types: options.fetchTypes }),
+    ...(options.fetchTypes === undefined ? {} : { fetch_types: options.fetchTypes }),
   });
   return drizzle({ client });
 }
@@ -39,15 +37,13 @@ const {
 } = getColumns(hrpsData);
 
 const DATA_COLUMN_UPDATES = Object.fromEntries(
-  Object.entries(dataColumns).map((
-    [key, column],
-  ) => [key, sql.raw(`excluded."${column.name}"`)]),
+  Object.entries(dataColumns).map(([key, column]) => [key, sql.raw(`excluded."${column.name}"`)]),
 );
 
 // IS DISTINCT FROM so NULL -> value (and value -> NULL) counts as a change.
 const ANY_DATA_COLUMN_CHANGED = sql.join(
-  Object.values(dataColumns).map((column) =>
-    sql`${column} is distinct from ${sql.raw(`excluded."${column.name}"`)}`
+  Object.values(dataColumns).map(
+    (column) => sql`${column} is distinct from ${sql.raw(`excluded."${column.name}"`)}`,
   ),
   sql` or `,
 );
@@ -58,11 +54,7 @@ const ANY_DATA_COLUMN_CHANGED = sql.join(
  * column actually differs, so unchanged re-fetches leave it untouched. A run
  * that started before the row's last write is ignored for that row.
  */
-export async function upsertRows(
-  db: Db,
-  rows: HrpsRow[],
-  runStart: Date,
-): Promise<void> {
+export async function upsertRows(db: Db, rows: HrpsRow[], runStart: Date): Promise<void> {
   if (rows.length === 0) return;
 
   await db
@@ -84,9 +76,7 @@ export async function upsertRows(
 }
 
 export async function getLatestDate(db: Db): Promise<Date | null> {
-  const result = await db
-    .select({ maxDate: max(hrpsData.date) })
-    .from(hrpsData);
+  const result = await db.select({ maxDate: max(hrpsData.date) }).from(hrpsData);
 
   return result[0]?.maxDate ?? null;
 }

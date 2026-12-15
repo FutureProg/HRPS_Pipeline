@@ -10,9 +10,7 @@ describe("parseOverrideParams", () => {
   });
 
   it("parses start_date and end_date into a window", () => {
-    const url = new URL(
-      "https://example.com/sync?start_date=2026-01-01&end_date=2026-01-31",
-    );
+    const url = new URL("https://example.com/sync?start_date=2026-01-01&end_date=2026-01-31");
 
     assertEquals(parseOverrideParams(url), {
       startDate: new Date("2026-01-01T00:00:00.000Z"),

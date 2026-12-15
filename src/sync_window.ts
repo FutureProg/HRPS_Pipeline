@@ -16,8 +16,7 @@ export function computeSyncWindow(
   days: number,
   backfillFloor: Date,
 ): DateRange {
-  const isCaughtUp = latestDate === null ||
-    daysBetween(latestDate, today) <= days;
+  const isCaughtUp = latestDate === null || daysBetween(latestDate, today) <= days;
 
   if (isCaughtUp) {
     return clampStartToFloor(
@@ -26,9 +25,7 @@ export function computeSyncWindow(
     );
   }
 
-  const startDate = daysBetween(latestDate, today) >= 365
-    ? subtractDays(today, 364)
-    : latestDate;
+  const startDate = daysBetween(latestDate, today) >= 365 ? subtractDays(today, 364) : latestDate;
 
   return clampStartToFloor({ startDate, endDate: today }, backfillFloor);
 }

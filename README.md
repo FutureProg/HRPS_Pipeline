@@ -1,6 +1,6 @@
 # HRPS Data Pipeline
 
-A small Deno/TypeScript backend that pulls traffic-related incident data
+A small Cloudflare Worker (TypeScript) that pulls traffic-related incident data
 (crashes, impaired-driving charges, bicycle thefts, etc.) from the Halton
 Regional Police Service's public ArcGIS `Crime_Map` feature service and syncs
 it into a Postgres table, `safe_streets_halton.hrps_data`.
@@ -14,8 +14,8 @@ serve the dashboard's UI or API — it just keeps the underlying data current.
 
 ```mermaid
 flowchart TD
-  Cron["Deno.cron<br/>daily production sync"] --> Window["computeSyncWindow<br/>default trailing 7-day window"]
-  Admin["Deno.serve<br/>admin HTTP trigger"] --> Auth["Check admin secret"]
+  Cron["Worker cron trigger<br/>daily 18:00 UTC sync"] --> Window["computeSyncWindow<br/>default trailing 7-day window"]
+  Admin["Worker fetch handler<br/>admin HTTP trigger"] --> Auth["Check admin secret"]
   Auth --> Override{"Date override params?"}
   Override -- No --> Window
   Override -- Yes --> Clamp["Clamp requested range<br/>to 2023-12-01 floor"]
@@ -63,91 +63,69 @@ Every run computes a `[startDate, endDate]` window to query
 
 ### Cron + admin endpoint
 
-`main.ts` sets up two entry points:
+`src/worker.ts` has two entry points:
 
-- `Deno.cron("hrps-daily-sync", "0 18 * * *", ...)` — the scheduled daily
-  sync. It only actually runs when `DENO_TIMELINE` is `"production"`
-  (`src/cron_gate.ts`), since preview/branch deploys on Deno Deploy share the
-  same cron trigger but shouldn't sync automatically, and local dev has no
-  `DENO_TIMELINE` at all.
-- `Deno.serve(...)` — an HTTP handler for manual/backfill runs, gated by a
-  bearer token (`PIPELINE_ADMIN_SECRET`, checked in
-  `src/http_handler_helpers.ts`). With no query params it just runs the same
-  sync-window logic as the cron job; with `start_date`/`end_date` query
-  params it runs an admin override for that explicit range (still clamped to
-  the backfill floor). This is also how a sync is triggered outside of
-  production, since the cron job won't fire there.
+- `scheduled()` — the daily sync, cron `0 18 * * *` UTC. It runs before
+  open-data-sync's 19:00 UTC refresh, which reads `hrps_data`. A run that fails throws, so Workers
+  Issues records it; errors are never swallowed.
+- `fetch()` — an HTTP handler for manual and backfill runs, gated by a bearer token
+  (`PIPELINE_ADMIN_SECRET`, checked in `src/http_handler_helpers.ts`). With no secret configured it
+  answers 503. With no query params it runs the same sync-window logic as the cron job; with
+  `start_date` / `end_date` (YYYY-MM-DD) it runs an admin override for that range, still clamped to
+  the backfill floor. A failed run answers 500 with the error chain, including the Postgres reason.
+
+Both go through `src/sync_job.ts`, which fetches in 30-day slices, oldest first, and stores each
+slice before starting the next. A run stops before it would exceed 44 ArcGIS page fetches (the Workers
+Free plan allows 50 subrequests per invocation). If the answer has `"truncated": true`, call again
+with `start_date` set to `completedThrough`.
 
 ## Tech stack
 
-- **Runtime**: [Deno](https://deno.com), deployed on Deno Deploy
-- **DB access**: [Drizzle ORM](https://orm.drizzle.team) (`drizzle-orm/postgres-js`) against Postgres
+- **Runtime**: [Cloudflare Workers](https://workers.cloudflare.com), built and deployed by Workers Builds
+  from `main` (the `cf` CLI; see `cloudflare.config.ts`)
+- **Database**: Postgres through a Hyperdrive binding (`HYPERDRIVE`). The Hyperdrive config holds the
+  database CA and a writer user, so the client itself connects without TLS.
+- **DB access**: [Drizzle ORM](https://orm.drizzle.team) (`drizzle-orm/postgres-js`)
 - **Validation**: [Valibot](https://valibot.dev)
-- **Observability**: [Sentry](https://sentry.io) (`@sentry/deno`) for structured logging and tracing — see
-  [`adrs/001-observability-service.md`](adrs/001-observability-service.md) for why Sentry was chosen over Datadog (cost)
-- **Testing**: [`@std/testing/bdd`](https://jsr.io/@std/testing) for unit tests, [Testcontainers](https://testcontainers.com) for DB integration tests
+- **Observability**: Workers Logs and Issues, plus [Sentry](https://sentry.io) (`@sentry/cloudflare`) for
+  now. See [`adrs/001-observability-service.md`](adrs/001-observability-service.md). Tracing is due to
+  move to Effect and Cloudflare, after which Sentry goes.
+- **Tooling**: Vite+ (`vp`) and pnpm
+- **Testing**: Vitest through `vp test`, [Testcontainers](https://testcontainers.com) for DB integration tests
 
-The pipeline was originally written in Python against MySQL; it's since been
-rewritten to Deno/TypeScript and migrated to Postgres (see `db-migration/` for
-the one-off MySQL → Postgres migration script and Drizzle Kit migrations).
+The pipeline was originally written in Python against MySQL, then rewritten in Deno/TypeScript on
+Postgres, and moved to Cloudflare Workers in December 2026 (see `db-migration/` for the one-off
+MySQL to Postgres migration script).
 
 ## Running locally
 
-Requires [Deno](https://deno.com) and [varlock](https://varlock.dev) (used to
-load env vars for local dev — see `.env.schema`).
-
 ```sh
-deno task dev    # runs main.ts locally via varlock, with cron enabled
-deno task test   # unit tests (excludes *.integration.test.ts)
-deno task test:integration   # Testcontainers-backed DB integration tests (needs Docker)
+pnpm install
+pnpm exec vp test run                  # unit tests
+pnpm exec vp test run --config vite.integration.config.ts   # DB integration tests (needs Docker)
+pnpm run test:workers                  # tests inside workerd
+pnpm exec vp check                     # format, lint, type check
+pnpm exec cf build                     # bundle the Worker
+pnpm exec cf deploy                    # needs HYPERDRIVE_ID; Workers Builds normally deploys
 ```
 
-`deno task prod` runs the same entrypoint without varlock, for the deployed
-environment.
+## Configuration
 
-## Environment variables
+| Name                    | Kind     | Description                                                                                                               |
+| ----------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `HYPERDRIVE`            | binding  | Hyperdrive config for the Postgres database (`HYPERDRIVE_ID` is read from the environment when building, never committed) |
+| `PIPELINE_ADMIN_SECRET` | secret   | Bearer token for the admin endpoint. Without it the endpoint answers 503                                                  |
+| `SENTRY_DSN`            | secret   | Sentry DSN for logging and tracing                                                                                        |
+| `SENTRY_ENVIRONMENT`    | variable | Optional, defaults to `production`                                                                                        |
 
-Defined in [`.env.schema`](.env.schema):
-
-| Variable | Required | Description |
-| --- | --- | --- |
-| `DATABASE_URL` | Yes | Postgres connection URL the pipeline writes to |
-| `PIPELINE_ADMIN_SECRET` | No | Bearer token required to call the admin HTTP endpoint |
-| `SENTRY_DSN` | No | Sentry DSN for logging/tracing |
-| `OLD_DATABASE_URL` | No | URL for the deprecated MySQL database, used only by the one-off migration script in `db-migration/` |
+`.env.schema` still describes the variables used by `db-migration/` and the integration tests.
 
 ## Testing
 
-Unit tests (`src/**/*.test.ts`) use `@std/testing/bdd` and cover the pure
-logic — sync window computation, date clamping, cron gating, ArcGIS query
-building, feature-to-row mapping, and admin auth/override parsing — without
-touching a real database or network.
+Unit tests (`src/**/*.test.ts`) cover the pure logic — sync window computation, date slicing,
+ArcGIS query building, feature-to-row mapping, admin auth and override parsing, and the sliced sync
+with its page budget — without touching a real database or network. Tests written for Deno's runner
+import `@std/testing/bdd` and `@std/assert`, which `test-shims/` maps onto Vitest.
 
-`src/db/client.integration.test.ts` spins up a real Postgres instance via
-Testcontainers to exercise `upsertRows`/`getLatestDate` against the actual
-schema, and is excluded from the default `test` task since it needs Docker.
-
-## Cloudflare Worker (migration in progress)
-
-This repo is moving from Deno Deploy to a Cloudflare Worker. Until cutover both exist side by
-side on the `chore/cloudflare-migration` branch: `main.ts` is the Deno entry and `src/worker.ts`
-is the Worker entry, sharing the modules under `src/`.
-
-```sh
-pnpm install
-pnpm exec vp test run        # unit tests (also runs the Deno-style tests via test-shims/)
-pnpm exec vp check           # format, lint, type check
-pnpm exec cf build           # bundle the Worker
-pnpm exec cf deploy          # deploy (needs HYPERDRIVE_ID, see cloudflare.config.ts)
-```
-
-- Cron: `0 18 * * *` UTC, same as before. It runs before open-data-sync's 19:00 UTC refresh.
-- Database: a Hyperdrive binding (`HYPERDRIVE`); the Hyperdrive config holds the CA and a writer user.
-- Secrets (set after the first deploy): `PIPELINE_ADMIN_SECRET` for the admin endpoint, `SENTRY_DSN`.
-  With no admin secret set the endpoint answers 503.
-- Admin endpoint: `GET /?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` with `Authorization: Bearer <secret>`.
-  Ranges are fetched in 30-day slices, oldest first, and a run stops before it would exceed
-  50 subrequests (the Workers Free limit). If the answer has `"truncated": true`, call again with
-  `start_date` set to `completedThrough`.
-- Observability: Workers Logs and Issues are on. Errors are never swallowed. Sentry stays on through
-  the move and is replaced by Effect tracing in a later phase.
+`src/db/client.integration.test.ts` runs the upsert against a real Postgres (Testcontainers, or
+`TEST_DATABASE_URL`) and is excluded from the default test run since it needs a database.

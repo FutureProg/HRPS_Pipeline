@@ -1,10 +1,4 @@
-import {
-  doublePrecision,
-  pgSchema,
-  text,
-  timestamp,
-  varchar,
-} from "drizzle-orm/pg-core";
+import { doublePrecision, pgSchema, text, timestamp, varchar } from "drizzle-orm/pg-core";
 
 export const safeStreetsHalton = pgSchema("safe_streets_halton");
 
