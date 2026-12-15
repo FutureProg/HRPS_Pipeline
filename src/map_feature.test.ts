@@ -2,7 +2,7 @@ import { assertEquals, assertThrows } from "@std/assert";
 import { describe, it } from "@std/testing/bdd";
 import fc from "fast-check";
 import { ValiError } from "valibot";
-import { mapFeatureToRow } from "./map_feature.ts";
+import { InvalidCoordinatesError, mapFeatureToRow } from "./map_feature.ts";
 
 describe("mapFeatureToRow", () => {
   it("maps ArcGIS attributes to a DB row, trimming description and parsing coordinates", () => {
@@ -64,6 +64,31 @@ describe("mapFeatureToRow", () => {
         }),
       ValiError,
     );
+  });
+});
+
+describe("mapFeatureToRow (bad coordinates)", () => {
+  it("throws InvalidCoordinatesError, naming the record, for an empty or non-numeric coordinate", () => {
+    const base = {
+      CASE_NO: null,
+      DATE: 1760114700000,
+      DESCRIPTION: "MVC - PI",
+      LOCATION: null,
+      CITY: null,
+      Latitude: "43.4",
+      Longitude: "-79.8",
+      GlobalID: "abc",
+    };
+    for (const bad of [{ Latitude: "" }, { Longitude: "n/a" }, { Latitude: "  " }]) {
+      let error: unknown;
+      try {
+        mapFeatureToRow({ ...base, ...bad });
+      } catch (caught) {
+        error = caught;
+      }
+      assertEquals(error instanceof InvalidCoordinatesError, true);
+      assertEquals((error as InvalidCoordinatesError).globalId, "abc");
+    }
   });
 });
 

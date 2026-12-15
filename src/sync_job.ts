@@ -1,7 +1,7 @@
 import type { DateRange } from "./date_range.ts";
 import { describeError } from "./describe_error.ts";
 import { type ArcgisPage, fetchAllFeatures } from "./arcgis_fetch.ts";
-import { mapFeatureToRow, type HrpsRow } from "./map_feature.ts";
+import { InvalidCoordinatesError, mapFeatureToRow, type HrpsRow } from "./map_feature.ts";
 import { sliceRange } from "./slices.ts";
 import { computeSyncWindow } from "./sync_window.ts";
 import { clampStartToFloor } from "./date_range.ts";
@@ -40,6 +40,8 @@ export interface SyncResult {
   completedThrough: Date | null;
   /** True when the page budget ran out before the whole range was covered. */
   truncated: boolean;
+  /** Records left out because a coordinate was empty or not a number. */
+  skipped: number;
 }
 
 /**
@@ -63,6 +65,7 @@ export async function runSlicedSync(
   let count = 0;
   let completedThrough: Date | null = null;
   let truncated = false;
+  const skippedRecords: { globalId: string; objectId: unknown; caseNo: unknown }[] = [];
 
   try {
     for (const slice of sliceRange(range, SLICE_DAYS)) {
@@ -89,7 +92,21 @@ export async function runSlicedSync(
         }
         throw error;
       }
-      const rows = attributes.map(mapFeatureToRow);
+      const rows: HrpsRow[] = [];
+      for (const feature of attributes) {
+        try {
+          rows.push(mapFeatureToRow(feature));
+        } catch (error) {
+          // Only a bad coordinate is skipped. Any other mismatch means the service changed
+          // shape, and that must fail the run.
+          if (!(error instanceof InvalidCoordinatesError)) throw error;
+          skippedRecords.push({
+            globalId: error.globalId,
+            objectId: feature.OBJECTID,
+            caseNo: feature.CASE_NO,
+          });
+        }
+      }
       await deps.upsert(rows, runStart);
       count += rows.length;
       completedThrough = slice.endDate;
@@ -117,7 +134,18 @@ export async function runSlicedSync(
     ...range,
     completedThrough,
     truncated,
+    skipped: skippedRecords.length,
   };
+  if (skippedRecords.length > 0) {
+    // An error-level log so Cloudflare Issues picks it up. The ids let someone find the records
+    // in ArcGIS and fix them at the source; the sync will store them once their coordinates
+    // are valid, as long as they are still inside a later run's window.
+    deps.log(
+      "sync.records_skipped",
+      { source, ...range, skipped: skippedRecords.length, records: skippedRecords.slice(0, 20) },
+      "error",
+    );
+  }
   deps.log(
     truncated ? "sync.truncated" : "sync.complete",
     {

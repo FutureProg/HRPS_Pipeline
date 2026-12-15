@@ -11,12 +11,13 @@ export interface HrpsRow {
   globalId: string;
 }
 
-// ArcGIS sends coordinates as strings. An empty or non-numeric one would parse to NaN and be
-// stored, so reject the record instead (the sync run fails loudly and the error is logged).
-const CoordinateSchema = v.pipe(
-  v.string(),
-  v.check((text) => Number.isFinite(parseFloat(text)), "coordinate is not a number"),
-);
+/** A record whose latitude or longitude is empty or not a number. The sync skips and reports it. */
+export class InvalidCoordinatesError extends Error {
+  constructor(readonly globalId: string) {
+    super(`record ${globalId} has a coordinate that is not a number`);
+    this.name = "InvalidCoordinatesError";
+  }
+}
 
 const ArcgisFeatureAttributesSchema = v.object({
   CASE_NO: v.nullable(v.string()),
@@ -24,13 +25,19 @@ const ArcgisFeatureAttributesSchema = v.object({
   DESCRIPTION: v.string(),
   LOCATION: v.nullable(v.string()),
   CITY: v.nullable(v.string()),
-  Latitude: CoordinateSchema,
-  Longitude: CoordinateSchema,
+  Latitude: v.string(),
+  Longitude: v.string(),
   GlobalID: v.string(),
 });
 
 export function mapFeatureToRow(attributes: unknown): HrpsRow {
   const parsed = v.parse(ArcgisFeatureAttributesSchema, attributes);
+
+  const latitude = parseFloat(parsed.Latitude);
+  const longitude = parseFloat(parsed.Longitude);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new InvalidCoordinatesError(parsed.GlobalID);
+  }
 
   return {
     caseNo: parsed.CASE_NO,
@@ -38,8 +45,8 @@ export function mapFeatureToRow(attributes: unknown): HrpsRow {
     description: parsed.DESCRIPTION.trim(),
     location: parsed.LOCATION,
     city: parsed.CITY,
-    latitude: parseFloat(parsed.Latitude),
-    longitude: parseFloat(parsed.Longitude),
+    latitude,
+    longitude,
     globalId: parsed.GlobalID,
   };
 }
