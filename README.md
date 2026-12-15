@@ -91,8 +91,9 @@ with `start_date` set to `completedThrough`.
 - **Validation**: [Valibot](https://valibot.dev)
 - **Retries, timeouts and the sync program**: [Effect](https://effect.website) 4
 - **Observability**: Workers Logs and Issues, plus [Sentry](https://sentry.io) (`@sentry/cloudflare`) for
-  now. See [`adrs/001-observability-service.md`](adrs/001-observability-service.md). Tracing is due to
-  move to Effect and Cloudflare, after which Sentry goes.
+  now. See [`adrs/001-observability-service.md`](adrs/001-observability-service.md). Tracing is moving to
+  Effect spans in Cloudflare's tracing (`src/tracing.ts`, a spike), after which Sentry goes. Cloudflare
+  records them only once `observability.traces` is enabled in `cloudflare.config.ts`, which it is not yet.
 - **Tooling**: Vite+ (`vp`) and pnpm
 - **Testing**: Vitest through `vp test`, [Testcontainers](https://testcontainers.com) for DB integration tests
 

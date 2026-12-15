@@ -8,6 +8,7 @@ import { ARCGIS_BASE_URL, CRON_NAME, DAILY_SYNC_SCHEDULE } from "./constants.ts"
 import { isAuthorized, parseOverrideParams } from "./http_handler_helpers.ts";
 import { describeError } from "./describe_error.ts";
 import { log } from "./log.ts";
+import { cloudflareTracer } from "./tracing.ts";
 import { runOverrideSync, runScheduledSync, type SyncDeps, type SyncResult } from "./sync_job.ts";
 
 export interface Env {
@@ -59,6 +60,16 @@ async function withDeps<T>(env: Env, job: (deps: SyncDeps) => Promise<T>): Promi
   }
 }
 
+/** Runs a sync, with its spans going to Cloudflare's tracing when the runtime offers it. */
+function runSync(
+  program: Effect.Effect<SyncResult, unknown>,
+  ctx: ExecutionContext,
+): Promise<SyncResult> {
+  return Effect.runPromise(
+    ctx.tracing ? Effect.withTracer(program, cloudflareTracer(ctx.tracing)) : program,
+  );
+}
+
 const dateOnly = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
 
 function summarize(result: SyncResult) {
@@ -91,7 +102,7 @@ async function adminResponse(run: () => Promise<SyncResult>): Promise<Response> 
 const handler = {
   // Errors are never swallowed here: a throw fails the invocation, which is what Workers Issues
   // and Sentry's cron monitor report on.
-  async scheduled(controller, env) {
+  async scheduled(controller, env, ctx) {
     if (controller.cron !== DAILY_SYNC_SCHEDULE) {
       throw new Error(`No job is registered for cron "${controller.cron}"`);
     }
@@ -99,13 +110,13 @@ const handler = {
       CRON_NAME,
       () =>
         Sentry.startSpan({ name: CRON_NAME, op: "task" }, () =>
-          withDeps(env, (deps) => Effect.runPromise(runScheduledSync("cron", deps))),
+          withDeps(env, (deps) => runSync(runScheduledSync("cron", deps), ctx)),
         ),
       { schedule: { type: "crontab", value: DAILY_SYNC_SCHEDULE } },
     );
   },
 
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     // With no secret configured nothing can authenticate: refuse rather than compare the header
@@ -122,7 +133,7 @@ const handler = {
     const override = parseOverrideParams(url);
     if (!override) {
       return await adminResponse(() =>
-        withDeps(env, (deps) => Effect.runPromise(runScheduledSync("http:default", deps))),
+        withDeps(env, (deps) => runSync(runScheduledSync("http:default", deps), ctx)),
       );
     }
 
@@ -132,7 +143,7 @@ const handler = {
       });
     }
     return await adminResponse(() =>
-      withDeps(env, (deps) => Effect.runPromise(runOverrideSync("http:override", override, deps))),
+      withDeps(env, (deps) => runSync(runOverrideSync("http:override", override, deps), ctx)),
     );
   },
 } satisfies ExportedHandler<Env>;
