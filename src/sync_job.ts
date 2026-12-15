@@ -5,6 +5,8 @@ import { mapFeatureToRow, type HrpsRow } from "./map_feature.ts";
 import { sliceRange } from "./slices.ts";
 import { computeSyncWindow } from "./sync_window.ts";
 import { clampStartToFloor } from "./date_range.ts";
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 import {
   BACKFILL_FLOOR,
   DEFAULT_LOOKBACK_DAYS,
@@ -135,7 +137,10 @@ export async function runSlicedSync(
 export async function runScheduledSync(source: string, deps: SyncDeps): Promise<SyncResult> {
   const runStart = deps.now();
   const latestDate = await deps.getLatestDate();
-  const range = computeSyncWindow(latestDate, runStart, DEFAULT_LOOKBACK_DAYS, BACKFILL_FLOOR);
+  const window = computeSyncWindow(latestDate, runStart, DEFAULT_LOOKBACK_DAYS, BACKFILL_FLOOR);
+  // ArcGIS reads `between ... and timestamp 'D'` as D at 00:00, so a window ending today would
+  // leave out everything that happened today. End it at tomorrow's date to take in all of today.
+  const range = { ...window, endDate: new Date(window.endDate.getTime() + MS_PER_DAY) };
   return await runSlicedSync(source, range, runStart, deps);
 }
 

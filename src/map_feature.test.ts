@@ -97,9 +97,7 @@ describe("mapFeatureToRow (properties)", () => {
     );
   });
 
-  // Known gap, not yet fixed: an empty or non-numeric coordinate string parses to NaN and is
-  // stored. Flip `it.fails` to `it` once we decide to reject such records (or skip and report).
-  it.fails("never returns NaN coordinates: junk text in a coordinate is rejected or parsed to a number", () => {
+  it("never returns NaN coordinates: junk text in a coordinate is rejected or parsed to a number", () => {
     fc.assert(
       fc.property(featureArb, fc.string(), (f, junk) => {
         try {

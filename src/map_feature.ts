@@ -11,14 +11,21 @@ export interface HrpsRow {
   globalId: string;
 }
 
+// ArcGIS sends coordinates as strings. An empty or non-numeric one would parse to NaN and be
+// stored, so reject the record instead (the sync run fails loudly and the error is logged).
+const CoordinateSchema = v.pipe(
+  v.string(),
+  v.check((text) => Number.isFinite(parseFloat(text)), "coordinate is not a number"),
+);
+
 const ArcgisFeatureAttributesSchema = v.object({
   CASE_NO: v.nullable(v.string()),
   DATE: v.number(),
   DESCRIPTION: v.string(),
   LOCATION: v.nullable(v.string()),
   CITY: v.nullable(v.string()),
-  Latitude: v.string(),
-  Longitude: v.string(),
+  Latitude: CoordinateSchema,
+  Longitude: CoordinateSchema,
   GlobalID: v.string(),
 });
 

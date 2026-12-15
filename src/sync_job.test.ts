@@ -170,6 +170,7 @@ const recordsArb = (maxRecords: number, spanDays: number, minRecords = 0) =>
     )
     .map((items): FakeRecord[] =>
       items.map((item, index) => ({
+        OBJECTID: index + 1,
         GlobalID: `id-${index}`,
         DATE: BASE + item.day * MS_PER_DAY + item.msIntoDay,
         DESCRIPTION: (item.padded ? " " : "") + item.description,
@@ -278,11 +279,10 @@ describe("sync against a fake ArcGIS (properties)", () => {
     );
   });
 
-  // Known risk, not yet fixed: the query sorts by DATE DESC alone, so records that share a DATE
-  // may come back in a different order on each page request, and offset paging then skips or
-  // repeats them. A real server mostly keeps one order, so this is the worst case ArcGIS allows.
-  // Flip `it.fails` to `it` once the query gets a unique tiebreaker (such as OBJECTID).
-  it.fails("survives ties on DATE even when the server reorders them between requests", async () => {
+  // The query sorts by DATE DESC, OBJECTID ASC. Without the unique OBJECTID tiebreak, records
+  // that share a DATE could come back in a different order on each page request, and offset
+  // paging would skip or repeat them. The fake reshuffles ties unless the query pins the order.
+  it("survives ties on DATE even when the server reorders them between requests", async () => {
     await fc.assert(
       fc.asyncProperty(
         // Enough records, and small enough pages, that a page boundary lands inside a tie.

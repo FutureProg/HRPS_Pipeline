@@ -36,7 +36,8 @@ export function buildArcgisQueryParams(
     resultOffset: String(offset),
     resultRecordCount: "100",
     where: buildWhereClause(startDate, endDate),
-    orderByFields: "DATE DESC",
+    // OBJECTID is unique, so records that share a DATE keep one order across page requests.
+    orderByFields: "DATE DESC, OBJECTID ASC",
     outFields: "*",
     returnGeometry: "false",
     spatialRel: "esriSpatialRelIntersects",

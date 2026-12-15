@@ -7,6 +7,7 @@ export type FakeRecord = Record<string, unknown> & {
   GlobalID: string;
   DATE: number;
   DESCRIPTION: string;
+  OBJECTID?: number;
 };
 
 export interface FakeArcgisOptions {
@@ -15,7 +16,8 @@ export interface FakeArcgisOptions {
   /**
    * How records that share the same DATE are ordered. "stable" keeps one fixed order for the
    * same query, which is what a real server does in practice. "reshuffled" picks a new order
-   * on every request, the worst case ArcGIS allows because `orderByFields` has no tiebreaker.
+   * on every request, the worst case ArcGIS allows when `orderByFields` has no unique tiebreaker.
+   * A query that sorts by `OBJECTID ASC` after DATE gets one fixed order whatever this says.
    */
   tieOrder?: "stable" | "reshuffled";
   /** Seed for the reshuffled order, so a failing case can be replayed. */
@@ -62,10 +64,16 @@ export function createFakeArcgis(records: FakeRecord[], options: FakeArcgisOptio
     const asked = Number(params.resultRecordCount);
     const matching = records.filter((record) => matches(record, params.where));
 
-    // Order by DATE DESC. Ties keep input order, or get a fresh shuffle per request.
+    // Order by DATE DESC. Ties follow OBJECTID when the query asks for that, else keep input
+    // order, or get a fresh shuffle per request.
+    const tiesByObjectId = /OBJECTID\s+ASC/i.test(params.orderByFields ?? "");
     const keyed = matching.map((record, index) => ({
       record,
-      tieKey: options.tieOrder === "reshuffled" ? nextRandom() : index,
+      tieKey: tiesByObjectId
+        ? (record.OBJECTID ?? index)
+        : options.tieOrder === "reshuffled"
+          ? nextRandom()
+          : index,
     }));
     keyed.sort((a, b) => b.record.DATE - a.record.DATE || a.tieKey - b.tieKey);
 

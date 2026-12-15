@@ -130,11 +130,11 @@ describe("ArcGIS Crime_Map service (live contract)", () => {
       );
     });
 
-    it("leaves out records later on the end day (so a range ending 'today' misses today)", async () => {
-      // Records carry real times, but `between ... and timestamp 'D'` stops at D 00:00. Our
-      // sync window ends at the run time cut to a date, so records from the current day stay
-      // out until a later run. If this starts failing, the service now includes the whole end
-      // day and that lag is gone.
+    it("leaves out records later on the end day (so the routine sync ends tomorrow)", async () => {
+      // Records carry real times, but `between ... and timestamp 'D'` stops at D 00:00. That is
+      // why the routine sync ends its window at tomorrow's date: otherwise everything from the
+      // current day would wait for a later run. If this starts failing, the service now includes
+      // the whole end day and that extra day is no longer needed.
       const newest = (
         await getJson(
           queryUrl({
