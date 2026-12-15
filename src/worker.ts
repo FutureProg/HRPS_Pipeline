@@ -1,4 +1,6 @@
 import * as Sentry from "@sentry/cloudflare";
+import { Effect } from "effect";
+import { requestPage } from "./arcgis_fetch.ts";
 import { createDb } from "./db/client.ts";
 import { getLatestDate, upsertRows } from "./db/client.ts";
 import { buildArcgisQueryParams } from "./arcgis_query.ts";
@@ -27,7 +29,7 @@ async function withDeps<T>(env: Env, job: (deps: SyncDeps) => Promise<T>): Promi
   });
   try {
     return await job({
-      fetchPage: (range, offset) => {
+      fetchPage: (range, offset, signal) => {
         const params = buildArcgisQueryParams(range.startDate, range.endDate, offset);
         const url = `${ARCGIS_BASE_URL}?${new URLSearchParams(params).toString()}`;
         return Sentry.startSpan(
@@ -36,13 +38,7 @@ async function withDeps<T>(env: Env, job: (deps: SyncDeps) => Promise<T>): Promi
             op: "http.client",
             attributes: { "arcgis.offset": offset },
           },
-          async () => {
-            const response = await fetch(url);
-            if (!response.ok) {
-              throw new Error(`ArcGIS request failed: ${response.status} ${response.statusText}`);
-            }
-            return await response.json();
-          },
+          () => requestPage(url, signal),
         );
       },
       upsert: (rows, runStart) =>
@@ -55,7 +51,6 @@ async function withDeps<T>(env: Env, job: (deps: SyncDeps) => Promise<T>): Promi
           () => upsertRows(db, rows, runStart),
         ),
       getLatestDate: () => getLatestDate(db),
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       log,
       now: () => new Date(),
     });
@@ -104,7 +99,7 @@ const handler = {
       CRON_NAME,
       () =>
         Sentry.startSpan({ name: CRON_NAME, op: "task" }, () =>
-          withDeps(env, (deps) => runScheduledSync("cron", deps)),
+          withDeps(env, (deps) => Effect.runPromise(runScheduledSync("cron", deps))),
         ),
       { schedule: { type: "crontab", value: DAILY_SYNC_SCHEDULE } },
     );
@@ -127,7 +122,7 @@ const handler = {
     const override = parseOverrideParams(url);
     if (!override) {
       return await adminResponse(() =>
-        withDeps(env, (deps) => runScheduledSync("http:default", deps)),
+        withDeps(env, (deps) => Effect.runPromise(runScheduledSync("http:default", deps))),
       );
     }
 
@@ -137,7 +132,7 @@ const handler = {
       });
     }
     return await adminResponse(() =>
-      withDeps(env, (deps) => runOverrideSync("http:override", override, deps)),
+      withDeps(env, (deps) => Effect.runPromise(runOverrideSync("http:override", override, deps))),
     );
   },
 } satisfies ExportedHandler<Env>;

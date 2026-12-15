@@ -19,6 +19,7 @@
   "dependencies": {
     "@sentry/cloudflare": "^10.74.0",
     "drizzle-orm": "rc",
+    "effect": "^4.2.1",
     "postgres": "^3",
     "valibot": "^1"
   },
