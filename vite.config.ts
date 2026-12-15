@@ -25,7 +25,13 @@ export default defineConfig({
   },
   test: {
     include: ["src/**/*.test.ts"],
-    exclude: ["**/*.integration.test.ts", "**/*.workers.test.ts", "node_modules/**"],
+    exclude: [
+      "**/*.integration.test.ts",
+      "**/*.workers.test.ts",
+      // Live checks against the public ArcGIS service. `pnpm run test:contract` sets CONTRACT=1.
+      ...(process.env.CONTRACT ? [] : ["**/*.contract.test.ts"]),
+      "node_modules/**",
+    ],
   },
   fmt: {
     ignorePatterns: ["db-migration", ".cloudflare", "dist", "crime_map_jan_1_2024.geojson"],

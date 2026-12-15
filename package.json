@@ -9,6 +9,7 @@
     "build": "cf build",
     "test": "vp test run",
     "test:integration": "vp test run --config vite.integration.config.ts",
+    "test:contract": "CONTRACT=1 vp test run src/arcgis_query.contract.test.ts --testTimeout=120000",
     "test:workers": "vp test run --config vite.workers.config.ts",
     "check": "vp check",
     "typecheck": "cf workers types && tsc --noEmit",
