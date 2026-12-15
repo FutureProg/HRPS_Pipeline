@@ -135,16 +135,18 @@ describe("ArcGIS Crime_Map service (live contract)", () => {
       // sync window ends at the run time cut to a date, so records from the current day stay
       // out until a later run. If this starts failing, the service now includes the whole end
       // day and that lag is gone.
-      const newest = (await getJson(
-        queryUrl({
-          f: "json",
-          where: "1=1",
-          outFields: "OBJECTID,DATE",
-          orderByFields: "DATE DESC",
-          resultRecordCount: "1",
-          returnGeometry: "false",
-        }),
-      )).features[0].attributes;
+      const newest = (
+        await getJson(
+          queryUrl({
+            f: "json",
+            where: "1=1",
+            outFields: "OBJECTID,DATE",
+            orderByFields: "DATE DESC",
+            resultRecordCount: "1",
+            returnGeometry: "false",
+          }),
+        )
+      ).features[0].attributes;
       assertEquals(newest.DATE % DAY !== 0, true);
 
       const day = isoDay(newest.DATE);
