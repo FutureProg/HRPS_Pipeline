@@ -6,10 +6,7 @@ describe("fetchAllFeatures", () => {
   it("returns all attributes from a single page when the limit isn't exceeded", async () => {
     const fetchPage = (_offset: number) =>
       Promise.resolve({
-        features: [
-          { attributes: { OBJECTID: 1 } },
-          { attributes: { OBJECTID: 2 } },
-        ],
+        features: [{ attributes: { OBJECTID: 1 } }, { attributes: { OBJECTID: 2 } }],
         exceededTransferLimit: false,
       });
 
@@ -24,10 +21,7 @@ describe("fetchAllFeatures", () => {
       offsetsRequested.push(offset);
       if (offset === 0) {
         return Promise.resolve({
-          features: [
-            { attributes: { OBJECTID: 1 } },
-            { attributes: { OBJECTID: 2 } },
-          ],
+          features: [{ attributes: { OBJECTID: 1 } }, { attributes: { OBJECTID: 2 } }],
           exceededTransferLimit: true,
         });
       }
@@ -40,11 +34,7 @@ describe("fetchAllFeatures", () => {
     const results = await fetchAllFeatures(fetchPage, () => Promise.resolve());
 
     assertEquals(offsetsRequested, [0, 2]);
-    assertEquals(results, [
-      { OBJECTID: 1 },
-      { OBJECTID: 2 },
-      { OBJECTID: 3 },
-    ]);
+    assertEquals(results, [{ OBJECTID: 1 }, { OBJECTID: 2 }, { OBJECTID: 3 }]);
   });
 
   it("throttles between pages by awaiting sleep before the next request", async () => {

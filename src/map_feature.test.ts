@@ -4,7 +4,6 @@ import fc from "fast-check";
 import { ValiError } from "valibot";
 import { mapFeatureToRow } from "./map_feature.ts";
 
-
 describe("mapFeatureToRow", () => {
   it("maps ArcGIS attributes to a DB row, trimming description and parsing coordinates", () => {
     const row = mapFeatureToRow({

@@ -15,17 +15,14 @@ function formatDate(date: Date): string {
 // HRPS's DESCRIPTION values are inconsistently padded with a leading space
 // depending on the export/query path, so both variants are matched.
 function buildDescriptionInList(): string {
-  const withTrimmed = [
-    ...TRAFFIC_DESCRIPTIONS,
-    ...TRAFFIC_DESCRIPTIONS.map((d) => d.trim()),
-  ];
+  const withTrimmed = [...TRAFFIC_DESCRIPTIONS, ...TRAFFIC_DESCRIPTIONS.map((d) => d.trim())];
   return withTrimmed.map((d) => `'${d}'`).join(", ");
 }
 
 function buildWhereClause(startDate: Date, endDate: Date): string {
-  return `((date between timestamp '${formatDate(startDate)}' and timestamp '${
-    formatDate(endDate)
-  }') and (description in (${buildDescriptionInList()}) or description like '%MVC%'))`;
+  return `((date between timestamp '${formatDate(startDate)}' and timestamp '${formatDate(
+    endDate,
+  )}') and (description in (${buildDescriptionInList()}) or description like '%MVC%'))`;
 }
 
 export function buildArcgisQueryParams(
