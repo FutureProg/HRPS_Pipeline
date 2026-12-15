@@ -28,7 +28,8 @@ export default defineConfig({
     exclude: [
       "**/*.integration.test.ts",
       "**/*.workers.test.ts",
-      "**/*.contract.test.ts",
+      // Live checks against the public ArcGIS service. `pnpm run test:contract` sets CONTRACT=1.
+      ...(process.env.CONTRACT ? [] : ["**/*.contract.test.ts"]),
       "node_modules/**",
     ],
   },
