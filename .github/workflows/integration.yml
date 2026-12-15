@@ -21,8 +21,6 @@ jobs:
         image: postgres:16
         env:
           POSTGRES_PASSWORD: postgres
-          # Named like the real database, which the health check expects.
-          POSTGRES_DB: safe_streets_halton
         ports:
           - 5432:5432
         options: >-
@@ -32,7 +30,7 @@ jobs:
           --health-retries 10
     env:
       # Throwaway database that exists only for this job.
-      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/safe_streets_halton
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

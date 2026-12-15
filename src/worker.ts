@@ -2,8 +2,7 @@ import * as Sentry from "@sentry/cloudflare";
 import { createDb } from "./db/client.ts";
 import { getLatestDate, upsertRows } from "./db/client.ts";
 import { buildArcgisQueryParams } from "./arcgis_query.ts";
-import { ARCGIS_BASE_URL, CRON_NAME, DAILY_SYNC_SCHEDULE, EXPECTED_DATABASE } from "./constants.ts";
-import { runHealthChecks } from "./health.ts";
+import { ARCGIS_BASE_URL, CRON_NAME, DAILY_SYNC_SCHEDULE } from "./constants.ts";
 import { isAuthorized, parseOverrideParams } from "./http_handler_helpers.ts";
 import { describeError } from "./describe_error.ts";
 import { log } from "./log.ts";
@@ -13,8 +12,6 @@ export interface Env {
   HYPERDRIVE: { connectionString: string };
   /** Bearer token for the admin endpoint. Set as a secret after the first deploy. */
   PIPELINE_ADMIN_SECRET?: string;
-  /** Bearer token for GET /health, which can only run the read-and-rollback checks. */
-  HEALTH_TOKEN?: string;
   SENTRY_DSN?: string;
   SENTRY_ENVIRONMENT?: string;
 }
@@ -96,31 +93,6 @@ async function adminResponse(run: () => Promise<SyncResult>): Promise<Response> 
   }
 }
 
-/**
- * GET /health: the database checks, behind their own token. Safe to expose on a Version URL
- * because it needs the token and changes no data (the insert is rolled back).
- */
-async function healthResponse(request: Request, env: Env): Promise<Response> {
-  if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
-  if (!env.HEALTH_TOKEN) {
-    log("health.not_configured", {}, "warn");
-    return new Response("Health check is not configured", { status: 503 });
-  }
-  if (!isAuthorized(request, env.HEALTH_TOKEN)) {
-    log("health.rejected", {}, "warn");
-    return new Response("Unauthorized", { status: 401 });
-  }
-
-  const db = createDb(env.HYPERDRIVE.connectionString, { ssl: false, max: 1, fetchTypes: false });
-  try {
-    const report = await runHealthChecks(db.$client, EXPECTED_DATABASE);
-    if (!report.ok) log("health.failed", { checks: report.checks }, "error");
-    return Response.json(report, { status: report.ok ? 200 : 503 });
-  } finally {
-    await db.$client.end();
-  }
-}
-
 const handler = {
   // Errors are never swallowed here: a throw fails the invocation, which is what Workers Issues
   // and Sentry's cron monitor report on.
@@ -140,8 +112,6 @@ const handler = {
 
   async fetch(request, env) {
     const url = new URL(request.url);
-
-    if (url.pathname === "/health") return await healthResponse(request, env);
 
     // With no secret configured nothing can authenticate: refuse rather than compare the header
     // with the string "Bearer undefined".

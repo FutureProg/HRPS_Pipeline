@@ -2,8 +2,7 @@ import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vite-plus";
 
 const databaseUrl =
-  process.env.TEST_DATABASE_URL ??
-  "postgres://postgres:postgres@localhost:5432/safe_streets_halton";
+  process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/postgres";
 // The tests drop and recreate the safe_streets_halton schema, so they must never point at a
 // real database.
 if (!["localhost", "127.0.0.1"].includes(new URL(databaseUrl).hostname)) {
@@ -17,9 +16,10 @@ export default defineConfig({
       miniflare: {
         compatibilityDate: "2026-02-24",
         compatibilityFlags: ["nodejs_compat"],
-        bindings: { PIPELINE_ADMIN_SECRET: "test-secret", HEALTH_TOKEN: "test-health" },
+        bindings: { PIPELINE_ADMIN_SECRET: "test-secret" },
         hyperdrives: {
-          HYPERDRIVE: databaseUrl,
+          HYPERDRIVE:
+            process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/postgres",
         },
       },
     }),

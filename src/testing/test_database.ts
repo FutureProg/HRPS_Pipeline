@@ -28,10 +28,7 @@ export async function startTestDatabase(): Promise<TestDatabase> {
   let container: StartedPostgreSqlContainer | undefined;
   let url = externalUrl;
   if (url === undefined) {
-    // The database is named like the real one, which the health check also expects.
-    container = await new PostgreSqlContainer("postgres:16")
-      .withDatabase("safe_streets_halton")
-      .start();
+    container = await new PostgreSqlContainer("postgres:16").start();
     url = container.getConnectionUri();
   }
 

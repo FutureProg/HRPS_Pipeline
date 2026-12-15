@@ -1,7 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import postgres from "postgres";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
-const assertEquals = (actual: unknown, expected: unknown) => expect(actual).toEqual(expected);
 import { ARCGIS_BASE_URL, DAILY_SYNC_SCHEDULE } from "./constants.ts";
 import { createFakeArcgis, type FakeRecord } from "./testing/fake_arcgis.ts";
 // The real migrations, so the table cannot drift from what production has.
@@ -110,38 +109,5 @@ describe("worker in workerd", () => {
     await call();
 
     expect(await storedIds()).toEqual(["a"]);
-  });
-
-  describe("GET /health", () => {
-    const call = (token?: string) =>
-      exports.default.fetch(
-        new Request("https://example.com/health", {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        }),
-      );
-
-    it("refuses a request without the token", async () => {
-      assertEquals((await call()).status, 401);
-    });
-
-    it("refuses the admin secret, which is not the health token", async () => {
-      assertEquals((await call("test-secret")).status, 401);
-    });
-
-    it("reports every check passing through Hyperdrive, and stores nothing", async () => {
-      const response = await call("test-health");
-
-      assertEquals(response.status, 200);
-      assertEquals(await response.json(), {
-        ok: true,
-        checks: [
-          { name: "connect", ok: true },
-          { name: "database", ok: true },
-          { name: "table", ok: true },
-          { name: "insert", ok: true },
-        ],
-      });
-      assertEquals(await storedIds(), []);
-    });
   });
 });
