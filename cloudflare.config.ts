@@ -21,6 +21,9 @@ export default defineConfig({
     observability: {
       logs: { enabled: true, invocationLogs: true, persist: true },
       issues: { enabled: true },
+      // Effect spans (see src/sync_job.ts) are recorded in each invocation's trace. Stored traces
+      // count toward Observability billing.
+      traces: { enabled: true },
     },
     env: {
       HYPERDRIVE: bindings.hyperdrive({ id: hyperdriveId }),

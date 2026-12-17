@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/cloudflare";
+import { CloudflareTracer } from "@effect/platform-cloudflare";
 import { Effect } from "effect";
 import { requestPage } from "./arcgis_fetch.ts";
 import { createDb } from "./db/client.ts";
@@ -59,6 +60,15 @@ async function withDeps<T>(env: Env, job: (deps: SyncDeps) => Promise<T>): Promi
   }
 }
 
+/**
+ * Runs a sync with its Effect spans recorded in Cloudflare's trace for this invocation. The layer
+ * is provided per run, never held in a module-level runtime: a Cloudflare span belongs to the
+ * invocation that created it.
+ */
+function runSync(program: Effect.Effect<SyncResult, unknown>): Promise<SyncResult> {
+  return Effect.runPromise(Effect.provide(program, CloudflareTracer.layer));
+}
+
 const dateOnly = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
 
 function summarize(result: SyncResult) {
@@ -99,7 +109,7 @@ const handler = {
       CRON_NAME,
       () =>
         Sentry.startSpan({ name: CRON_NAME, op: "task" }, () =>
-          withDeps(env, (deps) => Effect.runPromise(runScheduledSync("cron", deps))),
+          withDeps(env, (deps) => runSync(runScheduledSync("cron", deps))),
         ),
       { schedule: { type: "crontab", value: DAILY_SYNC_SCHEDULE } },
     );
@@ -122,7 +132,7 @@ const handler = {
     const override = parseOverrideParams(url);
     if (!override) {
       return await adminResponse(() =>
-        withDeps(env, (deps) => Effect.runPromise(runScheduledSync("http:default", deps))),
+        withDeps(env, (deps) => runSync(runScheduledSync("http:default", deps))),
       );
     }
 
@@ -132,7 +142,7 @@ const handler = {
       });
     }
     return await adminResponse(() =>
-      withDeps(env, (deps) => Effect.runPromise(runOverrideSync("http:override", override, deps))),
+      withDeps(env, (deps) => runSync(runOverrideSync("http:override", override, deps))),
     );
   },
 } satisfies ExportedHandler<Env>;

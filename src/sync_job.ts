@@ -84,7 +84,31 @@ export function runSlicedSync(
             { source, ...slice, offset, attempt, error: describeError(error).message },
             "warn",
           ),
-      );
+      ).pipe(Effect.withSpan("arcgis.page", { attributes: { "arcgis.offset": offset } }));
+
+    /** Turns raw features into rows, setting aside records with bad coordinates. */
+    const validate = (attributes: Record<string, unknown>[]) =>
+      Effect.gen(function* () {
+        const rows: HrpsRow[] = [];
+        let skipped = 0;
+        for (const feature of attributes) {
+          try {
+            rows.push(mapFeatureToRow(feature));
+          } catch (error) {
+            // Only a bad coordinate is skipped. Any other mismatch means the service changed
+            // shape, and that must fail the run.
+            if (!(error instanceof InvalidCoordinatesError)) throw error;
+            skipped += 1;
+            skippedRecords.push({
+              globalId: error.globalId,
+              objectId: feature.OBJECTID,
+              caseNo: feature.CASE_NO,
+            });
+          }
+        }
+        yield* Effect.annotateCurrentSpan({ "rows.valid": rows.length, "rows.skipped": skipped });
+        return rows;
+      }).pipe(Effect.withSpan("hrps.validate"));
 
     const syncSlices = Effect.gen(function* () {
       for (const slice of sliceRange(range, SLICE_DAYS)) {
@@ -94,6 +118,12 @@ export function runSlicedSync(
         }
 
         const attributes = yield* fetchAllFeatures((offset) => fetchPage(slice, offset)).pipe(
+          Effect.withSpan("hrps.fetch", {
+            attributes: {
+              "slice.start": slice.startDate.toISOString().slice(0, 10),
+              "slice.end": slice.endDate.toISOString().slice(0, 10),
+            },
+          }),
           Effect.catchIf(
             (error) => error instanceof PageBudgetExhausted,
             () => Effect.succeed(null),
@@ -106,25 +136,11 @@ export function runSlicedSync(
           break;
         }
 
-        const rows: HrpsRow[] = [];
-        for (const feature of attributes) {
-          try {
-            rows.push(mapFeatureToRow(feature));
-          } catch (error) {
-            // Only a bad coordinate is skipped. Any other mismatch means the service changed
-            // shape, and that must fail the run.
-            if (!(error instanceof InvalidCoordinatesError)) throw error;
-            skippedRecords.push({
-              globalId: error.globalId,
-              objectId: feature.OBJECTID,
-              caseNo: feature.CASE_NO,
-            });
-          }
-        }
+        const rows = yield* validate(attributes);
         yield* Effect.tryPromise({
           try: () => deps.upsert(rows, runStart),
           catch: (error) => error,
-        });
+        }).pipe(Effect.withSpan("hrps.upsert", { attributes: { "db.row_count": rows.length } }));
         count += rows.length;
         completedThrough = slice.endDate;
       }
@@ -190,6 +206,8 @@ export function runSlicedSync(
         }),
       ),
       Effect.map(report),
+      // Outermost, so the other spans of a run sit under one parent.
+      Effect.withSpan("hrps.sync", { attributes: { "sync.source": source } }),
     );
   });
 }
