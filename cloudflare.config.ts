@@ -20,7 +20,7 @@ export default defineConfig({
     // without them, so they have to be declared here.
     observability: {
       logs: { enabled: true, invocationLogs: true, persist: true },
-      issues: { enabled: true },      
+      issues: { enabled: true },
       traces: { enabled: true },
     },
     env: {
