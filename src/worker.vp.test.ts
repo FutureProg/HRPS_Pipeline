@@ -8,6 +8,12 @@ vi.mock("@sentry/cloudflare", () => ({
   logger: { info() {}, warn() {}, error() {} },
 }));
 
+// The Cloudflare tracer imports `cloudflare:workers`, which only exists in workerd; the real one
+// is covered by the workerd tests.
+vi.mock("@effect/platform-cloudflare", async () => ({
+  CloudflareTracer: { layer: (await import("effect/Layer")).empty },
+}));
+
 const module = await import("./worker.ts");
 type Env = import("./worker.ts").Env;
 // withSentry is mocked to return the handler itself.

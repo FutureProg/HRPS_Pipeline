@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/cloudflare";
+import { CloudflareTracer } from "@effect/platform-cloudflare";
 import { Effect } from "effect";
 import { requestPage } from "./arcgis_fetch.ts";
 import { createDb } from "./db/client.ts";
@@ -8,7 +9,6 @@ import { ARCGIS_BASE_URL, CRON_NAME, DAILY_SYNC_SCHEDULE } from "./constants.ts"
 import { isAuthorized, parseOverrideParams } from "./http_handler_helpers.ts";
 import { describeError } from "./describe_error.ts";
 import { log } from "./log.ts";
-import { cloudflareTracer } from "./tracing.ts";
 import { runOverrideSync, runScheduledSync, type SyncDeps, type SyncResult } from "./sync_job.ts";
 
 export interface Env {
@@ -60,14 +60,13 @@ async function withDeps<T>(env: Env, job: (deps: SyncDeps) => Promise<T>): Promi
   }
 }
 
-/** Runs a sync, with its spans going to Cloudflare's tracing when the runtime offers it. */
-function runSync(
-  program: Effect.Effect<SyncResult, unknown>,
-  ctx: ExecutionContext,
-): Promise<SyncResult> {
-  return Effect.runPromise(
-    ctx.tracing ? Effect.withTracer(program, cloudflareTracer(ctx.tracing)) : program,
-  );
+/**
+ * Runs a sync with its Effect spans recorded in Cloudflare's trace for this invocation. The layer
+ * is provided per run, never held in a module-level runtime: a Cloudflare span belongs to the
+ * invocation that created it.
+ */
+function runSync(program: Effect.Effect<SyncResult, unknown>): Promise<SyncResult> {
+  return Effect.runPromise(Effect.provide(program, CloudflareTracer.layer));
 }
 
 const dateOnly = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
@@ -102,7 +101,7 @@ async function adminResponse(run: () => Promise<SyncResult>): Promise<Response> 
 const handler = {
   // Errors are never swallowed here: a throw fails the invocation, which is what Workers Issues
   // and Sentry's cron monitor report on.
-  async scheduled(controller, env, ctx) {
+  async scheduled(controller, env) {
     if (controller.cron !== DAILY_SYNC_SCHEDULE) {
       throw new Error(`No job is registered for cron "${controller.cron}"`);
     }
@@ -110,13 +109,13 @@ const handler = {
       CRON_NAME,
       () =>
         Sentry.startSpan({ name: CRON_NAME, op: "task" }, () =>
-          withDeps(env, (deps) => runSync(runScheduledSync("cron", deps), ctx)),
+          withDeps(env, (deps) => runSync(runScheduledSync("cron", deps))),
         ),
       { schedule: { type: "crontab", value: DAILY_SYNC_SCHEDULE } },
     );
   },
 
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const url = new URL(request.url);
 
     // With no secret configured nothing can authenticate: refuse rather than compare the header
@@ -133,7 +132,7 @@ const handler = {
     const override = parseOverrideParams(url);
     if (!override) {
       return await adminResponse(() =>
-        withDeps(env, (deps) => runSync(runScheduledSync("http:default", deps), ctx)),
+        withDeps(env, (deps) => runSync(runScheduledSync("http:default", deps))),
       );
     }
 
@@ -143,7 +142,7 @@ const handler = {
       });
     }
     return await adminResponse(() =>
-      withDeps(env, (deps) => runSync(runOverrideSync("http:override", override, deps), ctx)),
+      withDeps(env, (deps) => runSync(runOverrideSync("http:override", override, deps))),
     );
   },
 } satisfies ExportedHandler<Env>;
