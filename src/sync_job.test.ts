@@ -1,10 +1,11 @@
 import { assertEquals } from "@std/assert";
 import fc from "fast-check";
 import { describe, it } from "@std/testing/bdd";
-import type { ArcgisPage } from "./arcgis_fetch.ts";
+import { ArcgisHttpError, type ArcgisPage } from "./arcgis_fetch.ts";
 import type { DateRange } from "./date_range.ts";
 import type { HrpsRow } from "./map_feature.ts";
 import { runOverrideSync, runScheduledSync, type SyncDeps } from "./sync_job.ts";
+import { runWithTestClock as runSync } from "./testing/run_with_test_clock.ts";
 import { createFakeArcgis, type FakeRecord } from "./testing/fake_arcgis.ts";
 
 const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
@@ -45,7 +46,6 @@ function makeDeps(opts: { pagesPerSlice?: number; latest?: Date | null; failOnCa
       return Promise.resolve();
     },
     getLatestDate: () => Promise.resolve(opts.latest ?? null),
-    sleep: () => Promise.resolve(),
     log: (event) => {
       logs.push(event);
     },
@@ -57,7 +57,7 @@ function makeDeps(opts: { pagesPerSlice?: number; latest?: Date | null; failOnCa
 describe("runScheduledSync", () => {
   it("syncs the trailing week as one slice when caught up", async () => {
     const { deps, queries, upserts } = makeDeps({ latest: day("2026-05-30") });
-    const result = await runScheduledSync("cron", deps);
+    const result = await runSync(runScheduledSync("cron", deps));
 
     assertEquals(queries.length, 1);
     assertEquals(upserts.length, 1);
@@ -102,7 +102,7 @@ describe("bad coordinates", () => {
       withCoordinates("junk", "43.5", "n/a"),
     ]);
 
-    const result = await runScheduledSync("cron", deps);
+    const result = await runSync(runScheduledSync("cron", deps));
 
     assertEquals(
       upserts.flat().map((row) => row.globalId),
@@ -123,7 +123,7 @@ describe("bad coordinates", () => {
     const { deps } = depsWith([{ ...attributes("odd"), Latitude: 43.5 }]);
     let failed = false;
     try {
-      await runScheduledSync("cron", deps);
+      await runSync(runScheduledSync("cron", deps));
     } catch {
       failed = true;
     }
@@ -135,10 +135,12 @@ describe("runOverrideSync", () => {
   it("stores slices oldest first so a stop never leaves a gap", async () => {
     // A year of slices at 4 pages each: the budget runs out part way.
     const { deps, queries, upserts, logs } = makeDeps({ pagesPerSlice: 4 });
-    const result = await runOverrideSync(
-      "http:override",
-      { startDate: day("2025-01-01"), endDate: day("2026-01-01") },
-      deps,
+    const result = await runSync(
+      runOverrideSync(
+        "http:override",
+        { startDate: day("2025-01-01"), endDate: day("2026-01-01") },
+        deps,
+      ),
     );
 
     assertEquals(result.truncated, true);
@@ -155,10 +157,12 @@ describe("runOverrideSync", () => {
 
   it("clamps the start to the backfill floor", async () => {
     const { deps, queries } = makeDeps({});
-    await runOverrideSync(
-      "http:override",
-      { startDate: day("2020-01-01"), endDate: day("2023-12-05") },
-      deps,
+    await runSync(
+      runOverrideSync(
+        "http:override",
+        { startDate: day("2020-01-01"), endDate: day("2023-12-05") },
+        deps,
+      ),
     );
     assertEquals(queries[0].range.startDate, day("2023-12-01"));
   });
@@ -167,10 +171,12 @@ describe("runOverrideSync", () => {
     const { deps, upserts, logs } = makeDeps({ failOnCall: 2 });
     let thrown: unknown;
     try {
-      await runOverrideSync(
-        "http:override",
-        { startDate: day("2025-01-01"), endDate: day("2025-04-01") },
-        deps,
+      await runSync(
+        runOverrideSync(
+          "http:override",
+          { startDate: day("2025-01-01"), endDate: day("2025-04-01") },
+          deps,
+        ),
       );
     } catch (error) {
       thrown = error;
@@ -185,10 +191,12 @@ describe("page budget", () => {
   it("never fetches past the budget even when one slice keeps paginating", async () => {
     // One slice that always reports more pages.
     const { deps, upserts, logs } = makeDeps({ pagesPerSlice: 1000 });
-    const result = await runOverrideSync(
-      "http:override",
-      { startDate: day("2026-01-01"), endDate: day("2026-01-20") },
-      deps,
+    const result = await runSync(
+      runOverrideSync(
+        "http:override",
+        { startDate: day("2026-01-01"), endDate: day("2026-01-20") },
+        deps,
+      ),
     );
 
     assertEquals(result.pages, 44);
@@ -197,6 +205,74 @@ describe("page budget", () => {
     assertEquals(upserts.length, 0);
     assertEquals(result.completedThrough, null);
     assertEquals(logs.includes("sync.truncated"), true);
+  });
+});
+
+describe("retries and the page budget", () => {
+  const unavailable = () =>
+    Promise.reject(new ArcgisHttpError({ message: "ArcGIS request failed: 503", status: 503 }));
+  const oneSlice = { startDate: day("2026-01-01"), endDate: day("2026-01-20") };
+
+  it("counts every attempt as a subrequest", async () => {
+    const { deps, upserts, logs } = makeDeps({});
+    const answer = deps.fetchPage;
+    let attempts = 0;
+    deps.fetchPage = (range, offset, signal) => {
+      attempts += 1;
+      return attempts <= 2 ? unavailable() : answer(range, offset, signal);
+    };
+
+    const result = await runSync(runOverrideSync("test", oneSlice, deps));
+
+    assertEquals(result.pages, 3);
+    assertEquals(result.truncated, false);
+    assertEquals(upserts.length, 1);
+    assertEquals(logs.filter((event) => event === "arcgis.attempt_failed").length, 2);
+  });
+
+  it("never passes the budget with retries, and stops with truncated true", async () => {
+    // Every page needs a second try, and the slice never ends.
+    const { deps, upserts, logs } = makeDeps({ pagesPerSlice: 1000 });
+    const answer = deps.fetchPage;
+    let attempts = 0;
+    deps.fetchPage = (range, offset, signal) => {
+      attempts += 1;
+      return attempts % 2 === 1 ? unavailable() : answer(range, offset, signal);
+    };
+
+    const result = await runSync(runOverrideSync("test", oneSlice, deps));
+
+    assertEquals(attempts, 44);
+    assertEquals(result.pages, 44);
+    assertEquals(result.truncated, true);
+    assertEquals(upserts.length, 0);
+    assertEquals(logs.includes("sync.truncated"), true);
+  });
+
+  it("fails with the typed error once the retries are used up", async () => {
+    const { deps } = makeDeps({});
+    const logged: Record<string, unknown>[] = [];
+    let attempts = 0;
+    deps.fetchPage = () => {
+      attempts += 1;
+      return unavailable();
+    };
+    deps.log = (event, fields = {}) => {
+      if (event === "sync.error") logged.push(fields);
+    };
+
+    let thrown: unknown;
+    try {
+      await runSync(runOverrideSync("test", oneSlice, deps));
+    } catch (error) {
+      thrown = error;
+    }
+
+    assertEquals(attempts, 4);
+    assertEquals(thrown instanceof ArcgisHttpError, true);
+    assertEquals(logged.length, 1);
+    assertEquals(logged[0].error, "ArcGIS request failed: 503");
+    assertEquals(JSON.parse(logged[0].errorDetail as string).name, "ArcgisHttpError");
   });
 });
 
@@ -255,7 +331,6 @@ function memorySink() {
       return Promise.resolve();
     },
     getLatestDate: () => Promise.resolve(null),
-    sleep: () => Promise.resolve(),
     log: () => {},
     now: () => new Date(BASE + 400 * MS_PER_DAY),
   });
@@ -284,10 +359,12 @@ describe("sync against a fake ArcGIS (properties)", () => {
           const startMs = BASE;
           const endMs = BASE + lengthDays * MS_PER_DAY;
 
-          const result = await runOverrideSync(
-            "test",
-            { startDate: new Date(startMs), endDate: new Date(endMs) },
-            deps(fake.fetchPage),
+          const result = await runSync(
+            runOverrideSync(
+              "test",
+              { startDate: new Date(startMs), endDate: new Date(endMs) },
+              deps(fake.fetchPage),
+            ),
           );
 
           const stored = upserts.flat().map((row) => row.globalId);
@@ -322,10 +399,12 @@ describe("sync against a fake ArcGIS (properties)", () => {
 
         let from = new Date(startMs);
         for (let run = 0; run < 50; run++) {
-          const result = await runOverrideSync(
-            "test",
-            { startDate: from, endDate: new Date(endMs) },
-            deps(fake.fetchPage),
+          const result = await runSync(
+            runOverrideSync(
+              "test",
+              { startDate: from, endDate: new Date(endMs) },
+              deps(fake.fetchPage),
+            ),
           );
           if (!result.truncated) break;
           // A truncated run must have made progress, or the next run would repeat it forever.
@@ -360,10 +439,12 @@ describe("sync against a fake ArcGIS (properties)", () => {
             serverMaxRecords,
           });
           const { upserts, deps } = memorySink();
-          await runOverrideSync(
-            "test",
-            { startDate: new Date(BASE), endDate: new Date(BASE + 4 * MS_PER_DAY) },
-            deps(fake.fetchPage),
+          await runSync(
+            runOverrideSync(
+              "test",
+              { startDate: new Date(BASE), endDate: new Date(BASE + 4 * MS_PER_DAY) },
+              deps(fake.fetchPage),
+            ),
           );
           const stored = new Set(upserts.flat().map((row) => row.globalId));
           const want = expectedIds(records, BASE, BASE + 4 * MS_PER_DAY);

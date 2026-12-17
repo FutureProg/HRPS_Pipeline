@@ -1,5 +1,6 @@
 import { assertEquals } from "@std/assert";
 import { describe, it } from "@std/testing/bdd";
+import { Effect } from "effect";
 import { fetchAllFeatures, type ArcgisPage } from "./arcgis_fetch.ts";
 import { buildArcgisQueryParams } from "./arcgis_query.ts";
 import { ARCGIS_BASE_URL } from "./constants.ts";
@@ -39,6 +40,12 @@ async function fetchOurPage(startDate: Date, endDate: Date, offset: number): Pro
   return await getJson(queryUrl(buildArcgisQueryParams(startDate, endDate, offset)));
 }
 
+/** Every record of a window, paged the way the Worker pages (pauses included). */
+const fetchOurFeatures = (startDate: Date, endDate: Date) =>
+  Effect.runPromise(
+    fetchAllFeatures((offset) => Effect.tryPromise(() => fetchOurPage(startDate, endDate, offset))),
+  );
+
 // A fixed, finished window: ending three days ago, so records added during the run cannot shift
 // the paging offsets.
 const END = new Date(isoDay(Date.now() - 3 * DAY) + "T00:00:00.000Z");
@@ -70,10 +77,7 @@ describe("ArcGIS Crime_Map service (live contract)", () => {
       }),
     );
 
-    const features = await fetchAllFeatures(
-      (offset) => fetchOurPage(START, END, offset),
-      () => new Promise((resolve) => setTimeout(resolve, 150)),
-    );
+    const features = await fetchOurFeatures(START, END);
 
     // The page size we ask for is honoured and records are not skipped or repeated, even though
     // many records share a DATE. If this fails, the tie risk in the paging query is real.
@@ -114,10 +118,7 @@ describe("ArcGIS Crime_Map service (live contract)", () => {
       });
 
     it("includes a record at exactly midnight on both the start and the end day", async () => {
-      const page = await fetchAllFeatures(
-        (offset) => fetchOurPage(START, END, offset),
-        () => new Promise((resolve) => setTimeout(resolve, 150)),
-      );
+      const page = await fetchOurFeatures(START, END);
       const atMidnight = page.find((f) => (f.DATE as number) % DAY === 0);
       if (!atMidnight) return; // none in this window; nothing to check this week
       const day = isoDay(atMidnight.DATE as number);

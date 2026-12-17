@@ -6,6 +6,7 @@ import { hrpsData } from "./db/schema.ts";
 import type { ArcgisPage } from "./arcgis_fetch.ts";
 import type { DateRange } from "./date_range.ts";
 import { runOverrideSync, runScheduledSync, type SyncDeps } from "./sync_job.ts";
+import { runWithTestClock as runSync } from "./testing/run_with_test_clock.ts";
 import { createFakeArcgis, type FakeRecord } from "./testing/fake_arcgis.ts";
 import { startTestDatabase, type TestDatabase } from "./testing/test_database.ts";
 
@@ -56,7 +57,6 @@ describe(
         fetchPage,
         upsert: (rows, runStart) => upsertRows(testDb.db, rows, runStart),
         getLatestDate: () => getLatestDate(testDb.db),
-        sleep: () => Promise.resolve(),
         log: () => {},
         now: () => now,
       };
@@ -74,7 +74,7 @@ describe(
         record("recent-2", "2026-03-09"),
       ]);
 
-      await runScheduledSync("cron", depsFor(fake.fetchPage));
+      await runSync(runScheduledSync("cron", depsFor(fake.fetchPage)));
 
       assertEquals(await storedIds(), ["recent-1", "recent-2"]);
     });
@@ -89,12 +89,12 @@ describe(
       ];
       const fake = createFakeArcgis(records);
       now = at("2026-03-10T00:00:00Z");
-      await runScheduledSync("cron", depsFor(fake.fetchPage));
+      await runSync(runScheduledSync("cron", depsFor(fake.fetchPage)));
 
       // The cron did not run again until the 20th, so the window must start from the newest
       // stored record instead of from a week before today.
       now = at("2026-03-20T00:00:00Z");
-      await runScheduledSync("cron", depsFor(fake.fetchPage));
+      await runSync(runScheduledSync("cron", depsFor(fake.fetchPage)));
 
       assertEquals(await storedIds(), ["before", "last-seen", "missed-1", "missed-2", "missed-3"]);
     });
@@ -103,11 +103,11 @@ describe(
       const records = [record("edited", "2026-03-08"), record("untouched", "2026-03-09")];
       const fake = createFakeArcgis(records);
       now = at("2026-03-10T00:00:00Z");
-      await runScheduledSync("cron", depsFor(fake.fetchPage));
+      await runSync(runScheduledSync("cron", depsFor(fake.fetchPage)));
 
       records[0].DESCRIPTION = "MVC - FATALITY";
       now = at("2026-03-11T00:00:00Z");
-      await runScheduledSync("cron", depsFor(fake.fetchPage));
+      await runSync(runScheduledSync("cron", depsFor(fake.fetchPage)));
 
       const [edited, untouched] = await stored();
       assertEquals(edited.description, "MVC - FATALITY");
@@ -129,19 +129,24 @@ describe(
       // Run A starts first but is held up in its fetch; run B starts later and finishes first.
       let release!: () => void;
       const held = new Promise<void>((resolve) => (release = resolve));
+      let reachedFetch!: () => void;
+      const aIsFetching = new Promise<void>((resolve) => (reachedFetch = resolve));
       now = at("2026-03-10T10:00:00Z");
-      const runA = runOverrideSync(
-        "a",
-        range,
-        depsFor(async (r, offset) => {
-          await held;
-          return oldSnapshot.fetchPage(r, offset);
-        }),
+      const runA = runSync(
+        runOverrideSync(
+          "a",
+          range,
+          depsFor(async (r, offset) => {
+            reachedFetch();
+            await held;
+            return oldSnapshot.fetchPage(r, offset);
+          }),
+        ),
       );
-      await Promise.resolve();
+      await aIsFetching;
 
       now = at("2026-03-10T11:00:00Z");
-      await runOverrideSync("b", range, depsFor(newSnapshot.fetchPage));
+      await runSync(runOverrideSync("b", range, depsFor(newSnapshot.fetchPage)));
       release();
       await runA;
 
@@ -166,15 +171,17 @@ describe(
       now = at("2026-04-01T00:00:00Z");
       let failed = false;
       try {
-        await runOverrideSync(
-          "http:override",
-          backfill,
-          depsFor((range, offset) => {
-            if (range.startDate >= at("2026-03-02T00:00:00Z")) {
-              return Promise.reject(new Error("ArcGIS is down"));
-            }
-            return fake.fetchPage(range, offset);
-          }),
+        await runSync(
+          runOverrideSync(
+            "http:override",
+            backfill,
+            depsFor((range, offset) => {
+              if (range.startDate >= at("2026-03-02T00:00:00Z")) {
+                return Promise.reject(new Error("ArcGIS is down"));
+              }
+              return fake.fetchPage(range, offset);
+            }),
+          ),
         );
       } catch {
         failed = true;
@@ -186,7 +193,7 @@ describe(
 
       // The next routine run starts from the newest stored date and fills the rest.
       const febBefore = (await stored()).find((row) => row.globalId === "feb")!;
-      await runScheduledSync("cron", depsFor(fake.fetchPage));
+      await runSync(runScheduledSync("cron", depsFor(fake.fetchPage)));
       assertEquals(await storedIds(), ["feb", "jan", "mar"]);
       // The overlap re-fetched feb with identical data, so it was not rewritten.
       const febAfter = (await stored()).find((row) => row.globalId === "feb")!;

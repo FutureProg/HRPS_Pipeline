@@ -33,7 +33,9 @@ flowchart TD
    restricted to traffic-related incident descriptions within a date window.
    `fetchAllFeatures` (`src/arcgis_fetch.ts`) pages through results (ArcGIS
    caps each response and sets `exceededTransferLimit` when more remain),
-   pausing 2s between pages.
+   pausing 2s between pages. Each request gets 20s, and a network error, a timeout, HTTP 429 or 5xx
+   (also when ArcGIS reports it inside a 200 body) is retried up to 3 times with backoff of about
+   1s, 2s and 4s, using [Effect](https://effect.website). Other failures are not retried.
 2. **Validate** — each raw feature's attributes are parsed with
    [Valibot](https://valibot.dev) in `src/map_feature.ts`, which also
    normalizes fields (e.g. parsing lat/long strings to numbers) into an
@@ -75,8 +77,8 @@ Every run computes a `[startDate, endDate]` window to query
   the backfill floor. A failed run answers 500 with the error chain, including the Postgres reason.
 
 Both go through `src/sync_job.ts`, which fetches in 30-day slices, oldest first, and stores each
-slice before starting the next. A run stops before it would exceed 44 ArcGIS page fetches (the Workers
-Free plan allows 50 subrequests per invocation). If the answer has `"truncated": true`, call again
+slice before starting the next. A run stops before it would exceed 44 ArcGIS requests, retries included
+(the Workers Free plan allows 50 subrequests per invocation). If the answer has `"truncated": true`, call again
 with `start_date` set to `completedThrough`.
 
 ## Tech stack
@@ -87,6 +89,7 @@ with `start_date` set to `completedThrough`.
   database CA and a writer user, so the client itself connects without TLS.
 - **DB access**: [Drizzle ORM](https://orm.drizzle.team) (`drizzle-orm/postgres-js`)
 - **Validation**: [Valibot](https://valibot.dev)
+- **Retries, timeouts and the sync program**: [Effect](https://effect.website) 4
 - **Observability**: Workers Logs and Issues, plus [Sentry](https://sentry.io) (`@sentry/cloudflare`) for
   now. See [`adrs/001-observability-service.md`](adrs/001-observability-service.md). Tracing is due to
   move to Effect and Cloudflare, after which Sentry goes.

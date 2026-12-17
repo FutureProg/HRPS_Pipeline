@@ -110,4 +110,40 @@ describe("worker in workerd", () => {
 
     expect(await storedIds()).toEqual(["a"]);
   });
+
+  // These run on workerd's real timers, so the retry costs about a second.
+  it("retries a failed ArcGIS request and then stores the records", async () => {
+    const fake = createFakeArcgis([record("a", Date.parse("2026-01-10T12:00:00Z"))]);
+    let requests = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      requests += 1;
+      if (requests === 1) return new Response("busy", { status: 503 });
+      return Response.json(fake.handleUrl(String(input instanceof Request ? input.url : input)));
+    });
+
+    const response = await exports.default.fetch(
+      new Request("https://example.com/?start_date=2026-01-09&end_date=2026-01-12", ADMIN),
+    );
+
+    expect(await response.json()).toMatchObject({ synced: 1, pages: 2 });
+    expect(await storedIds()).toEqual(["a"]);
+  });
+
+  it("names the ArcGIS cause in the admin endpoint's 500", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({ error: { code: 400, message: "Cannot perform query." } }),
+    );
+
+    const response = await exports.default.fetch(
+      new Request("https://example.com/?start_date=2026-01-09&end_date=2026-01-12", ADMIN),
+    );
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({
+      error: {
+        name: "ArcgisServiceError",
+        message: "ArcGIS returned error 400: Cannot perform query.",
+      },
+    });
+  });
 });
