@@ -20,9 +20,7 @@ export default defineConfig({
     // without them, so they have to be declared here.
     observability: {
       logs: { enabled: true, invocationLogs: true, persist: true },
-      issues: { enabled: true },
-      // Effect spans (see src/sync_job.ts) are recorded in each invocation's trace. Stored traces
-      // count toward Observability billing.
+      issues: { enabled: true },      
       traces: { enabled: true },
     },
     env: {
