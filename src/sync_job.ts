@@ -1,7 +1,13 @@
-import { Cause, Data, Effect } from "effect";
+import { Cause, Context, Effect } from "effect";
 import type { DateRange } from "./date_range.ts";
 import { describeError } from "./describe_error.ts";
-import { type ArcgisPage, fetchAllFeatures, fetchWithRetry } from "./arcgis_fetch.ts";
+import {
+  type ArcgisPage,
+  fetchAllFeatures,
+  fetchWithRetry,
+  PageBudgetExhausted,
+} from "./arcgis_fetch.ts";
+import { DatabaseError, FeatureShapeError, reportedError, type SyncError } from "./sync_errors.ts";
 import { InvalidCoordinatesError, mapFeatureToRow, type HrpsRow } from "./map_feature.ts";
 import { sliceRange } from "./slices.ts";
 import { computeSyncWindow } from "./sync_window.ts";
@@ -19,10 +25,7 @@ import {
 export type LogLevel = "info" | "warn" | "error";
 export type Logger = (event: string, fields?: Record<string, unknown>, level?: LogLevel) => void;
 
-/** Thrown inside a slice when another ArcGIS request would pass the per-run budget. */
-class PageBudgetExhausted extends Data.TaggedError("PageBudgetExhausted") {}
-
-export interface SyncDeps {
+export interface SyncDepsShape {
   /** Makes one attempt at one ArcGIS page (one subrequest). `signal` aborts on timeout. */
   fetchPage: (range: DateRange, offset: number, signal: AbortSignal) => Promise<ArcgisPage>;
   upsert: (rows: HrpsRow[], runStart: Date) => Promise<void>;
@@ -30,6 +33,12 @@ export interface SyncDeps {
   log: Logger;
   now: () => Date;
 }
+
+/**
+ * What a sync needs from the outside: ArcGIS, the database, a logger and a clock. A service, so a
+ * sync's type says it needs one and each run (or test) provides its own.
+ */
+export class SyncDeps extends Context.Service<SyncDeps, SyncDepsShape>()("hrps/SyncDeps") {}
 
 export interface SyncResult {
   count: number;
@@ -57,9 +66,9 @@ export function runSlicedSync(
   source: string,
   range: DateRange,
   runStart: Date,
-  deps: SyncDeps,
-): Effect.Effect<SyncResult, unknown> {
-  return Effect.suspend(() => {
+): Effect.Effect<SyncResult, SyncError, SyncDeps> {
+  return Effect.gen(function* () {
+    const deps = yield* SyncDeps;
     const startedAt = deps.now().getTime();
     deps.log("sync.start", { source, ...range });
 
@@ -97,7 +106,9 @@ export function runSlicedSync(
           } catch (error) {
             // Only a bad coordinate is skipped. Any other mismatch means the service changed
             // shape, and that must fail the run.
-            if (!(error instanceof InvalidCoordinatesError)) throw error;
+            if (!(error instanceof InvalidCoordinatesError)) {
+              return yield* new FeatureShapeError({ cause: error });
+            }
             skipped += 1;
             skippedRecords.push({
               globalId: error.globalId,
@@ -124,10 +135,7 @@ export function runSlicedSync(
               "slice.end": slice.endDate.toISOString().slice(0, 10),
             },
           }),
-          Effect.catchIf(
-            (error) => error instanceof PageBudgetExhausted,
-            () => Effect.succeed(null),
-          ),
+          Effect.catchTag("PageBudgetExhausted", () => Effect.succeed(null)),
         );
         if (attributes === null) {
           // Drop the partly fetched slice: only fully fetched slices are stored, so the newest
@@ -139,7 +147,7 @@ export function runSlicedSync(
         const rows = yield* validate(attributes);
         yield* Effect.tryPromise({
           try: () => deps.upsert(rows, runStart),
-          catch: (error) => error,
+          catch: (cause) => new DatabaseError({ cause }),
         }).pipe(Effect.withSpan("hrps.upsert", { attributes: { "db.row_count": rows.length } }));
         count += rows.length;
         completedThrough = slice.endDate;
@@ -185,11 +193,11 @@ export function runSlicedSync(
       return result;
     };
 
-    return syncSlices.pipe(
+    return yield* syncSlices.pipe(
       // `tapCause`, not `tapError`: a record of the wrong shape surfaces as a defect.
       Effect.tapCause((cause) =>
         Effect.sync(() => {
-          const error = Cause.squash(cause);
+          const error = reportedError(Cause.squash(cause));
           deps.log(
             "sync.error",
             {
@@ -213,21 +221,19 @@ export function runSlicedSync(
 }
 
 /** The routine sync: works out its own window from the newest stored date. */
-export function runScheduledSync(
-  source: string,
-  deps: SyncDeps,
-): Effect.Effect<SyncResult, unknown> {
+export function runScheduledSync(source: string): Effect.Effect<SyncResult, SyncError, SyncDeps> {
   return Effect.gen(function* () {
+    const deps = yield* SyncDeps;
     const runStart = deps.now();
     const latestDate = yield* Effect.tryPromise({
       try: () => deps.getLatestDate(),
-      catch: (error) => error,
+      catch: (cause) => new DatabaseError({ cause }),
     });
     const window = computeSyncWindow(latestDate, runStart, DEFAULT_LOOKBACK_DAYS, BACKFILL_FLOOR);
     // ArcGIS reads `between ... and timestamp 'D'` as D at 00:00, so a window ending today would
     // leave out everything that happened today. End it at tomorrow's date to take in all of today.
     const range = { ...window, endDate: new Date(window.endDate.getTime() + MS_PER_DAY) };
-    return yield* runSlicedSync(source, range, runStart, deps);
+    return yield* runSlicedSync(source, range, runStart);
   });
 }
 
@@ -235,11 +241,11 @@ export function runScheduledSync(
 export function runOverrideSync(
   source: string,
   requested: DateRange,
-  deps: SyncDeps,
-): Effect.Effect<SyncResult, unknown> {
-  return Effect.suspend(() => {
+): Effect.Effect<SyncResult, SyncError, SyncDeps> {
+  return Effect.gen(function* () {
+    const deps = yield* SyncDeps;
     const runStart = deps.now();
     const range = clampStartToFloor(requested, BACKFILL_FLOOR);
-    return runSlicedSync(source, range, runStart, deps);
+    return yield* runSlicedSync(source, range, runStart);
   });
 }

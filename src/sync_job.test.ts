@@ -1,10 +1,14 @@
 import { assertEquals } from "@std/assert";
 import fc from "fast-check";
 import { describe, it } from "@std/testing/bdd";
+import { Effect } from "effect";
 import { ArcgisHttpError, type ArcgisPage } from "./arcgis_fetch.ts";
+import { describeError } from "./describe_error.ts";
+import { DatabaseError, FeatureShapeError, reportedError } from "./sync_errors.ts";
 import type { DateRange } from "./date_range.ts";
 import type { HrpsRow } from "./map_feature.ts";
-import { runOverrideSync, runScheduledSync, type SyncDeps } from "./sync_job.ts";
+import { provideSyncDeps } from "./testing/provide_sync_deps.ts";
+import { runOverrideSync, runScheduledSync, type SyncDepsShape } from "./sync_job.ts";
 import { runWithTestClock as runSync } from "./testing/run_with_test_clock.ts";
 import { createFakeArcgis, type FakeRecord } from "./testing/fake_arcgis.ts";
 
@@ -29,7 +33,7 @@ function makeDeps(opts: { pagesPerSlice?: number; latest?: Date | null; failOnCa
   const logs: string[] = [];
   const pagesPerSlice = opts.pagesPerSlice ?? 1;
   let fetches = 0;
-  const deps: SyncDeps = {
+  const deps: SyncDepsShape = {
     fetchPage: (range, offset): Promise<ArcgisPage> => {
       fetches += 1;
       if (opts.failOnCall === fetches) return Promise.reject(new Error("boom"));
@@ -57,7 +61,7 @@ function makeDeps(opts: { pagesPerSlice?: number; latest?: Date | null; failOnCa
 describe("runScheduledSync", () => {
   it("syncs the trailing week as one slice when caught up", async () => {
     const { deps, queries, upserts } = makeDeps({ latest: day("2026-05-30") });
-    const result = await runSync(runScheduledSync("cron", deps));
+    const result = await runSync(runScheduledSync("cron").pipe(provideSyncDeps(deps)));
 
     assertEquals(queries.length, 1);
     assertEquals(upserts.length, 1);
@@ -91,7 +95,7 @@ describe("bad coordinates", () => {
         log: (event: string, fields: Record<string, unknown> = {}, level?: string) => {
           logged.push({ event, fields, level });
         },
-      } as SyncDeps,
+      } as SyncDepsShape,
     };
   }
 
@@ -102,7 +106,7 @@ describe("bad coordinates", () => {
       withCoordinates("junk", "43.5", "n/a"),
     ]);
 
-    const result = await runSync(runScheduledSync("cron", deps));
+    const result = await runSync(runScheduledSync("cron").pipe(provideSyncDeps(deps)));
 
     assertEquals(
       upserts.flat().map((row) => row.globalId),
@@ -123,11 +127,63 @@ describe("bad coordinates", () => {
     const { deps } = depsWith([{ ...attributes("odd"), Latitude: 43.5 }]);
     let failed = false;
     try {
-      await runSync(runScheduledSync("cron", deps));
+      await runSync(runScheduledSync("cron").pipe(provideSyncDeps(deps)));
     } catch {
       failed = true;
     }
     assertEquals(failed, true);
+  });
+});
+
+describe("typed failures", () => {
+  const oneSlice = { startDate: day("2026-01-01"), endDate: day("2026-01-20") };
+  const failureOf = (deps: SyncDepsShape) =>
+    runSync(Effect.flip(runOverrideSync("test", oneSlice)).pipe(provideSyncDeps(deps)));
+
+  it("fails with a DatabaseError holding the driver's error when the upsert fails", async () => {
+    const { deps } = makeDeps({});
+    const driver = Object.assign(new Error("permission denied"), { code: "42501" });
+    deps.upsert = () => Promise.reject(driver);
+    const logged: Record<string, unknown>[] = [];
+    deps.log = (event, fields = {}) => {
+      if (event === "sync.error") logged.push(fields);
+    };
+
+    const error = await failureOf(deps);
+
+    assertEquals(error instanceof DatabaseError, true);
+    assertEquals((error as DatabaseError).cause, driver);
+    // The log shows the driver's error itself, not the wrapper around it.
+    assertEquals(logged.length, 1);
+    assertEquals(logged[0].error, "permission denied");
+    assertEquals(logged[0].errorDetail, JSON.stringify(describeError(driver)));
+  });
+
+  it("fails with a DatabaseError when the newest stored date cannot be read", async () => {
+    const { deps } = makeDeps({});
+    deps.getLatestDate = () => Promise.reject(new Error("connection refused"));
+
+    const error = await runSync(Effect.flip(runScheduledSync("cron")).pipe(provideSyncDeps(deps)));
+
+    assertEquals(error instanceof DatabaseError, true);
+  });
+
+  it("fails with a FeatureShapeError when a record has the wrong shape", async () => {
+    const { deps } = makeDeps({});
+    deps.fetchPage = () =>
+      Promise.resolve({ features: [{ attributes: { ...attributes("odd"), Latitude: 43.5 } }] });
+
+    const error = await failureOf(deps);
+
+    assertEquals(error instanceof FeatureShapeError, true);
+  });
+
+  it("reports the error behind a wrapper", () => {
+    const cause = new Error("boom");
+    assertEquals(reportedError(new DatabaseError({ cause })), cause);
+    assertEquals(reportedError(new FeatureShapeError({ cause })), cause);
+    const arcgis = new ArcgisHttpError({ message: "HTTP 400", status: 400 });
+    assertEquals(reportedError(arcgis), arcgis);
   });
 });
 
@@ -136,11 +192,10 @@ describe("runOverrideSync", () => {
     // A year of slices at 4 pages each: the budget runs out part way.
     const { deps, queries, upserts, logs } = makeDeps({ pagesPerSlice: 4 });
     const result = await runSync(
-      runOverrideSync(
-        "http:override",
-        { startDate: day("2025-01-01"), endDate: day("2026-01-01") },
-        deps,
-      ),
+      runOverrideSync("http:override", {
+        startDate: day("2025-01-01"),
+        endDate: day("2026-01-01"),
+      }).pipe(provideSyncDeps(deps)),
     );
 
     assertEquals(result.truncated, true);
@@ -158,11 +213,10 @@ describe("runOverrideSync", () => {
   it("clamps the start to the backfill floor", async () => {
     const { deps, queries } = makeDeps({});
     await runSync(
-      runOverrideSync(
-        "http:override",
-        { startDate: day("2020-01-01"), endDate: day("2023-12-05") },
-        deps,
-      ),
+      runOverrideSync("http:override", {
+        startDate: day("2020-01-01"),
+        endDate: day("2023-12-05"),
+      }).pipe(provideSyncDeps(deps)),
     );
     assertEquals(queries[0].range.startDate, day("2023-12-01"));
   });
@@ -172,11 +226,10 @@ describe("runOverrideSync", () => {
     let thrown: unknown;
     try {
       await runSync(
-        runOverrideSync(
-          "http:override",
-          { startDate: day("2025-01-01"), endDate: day("2025-04-01") },
-          deps,
-        ),
+        runOverrideSync("http:override", {
+          startDate: day("2025-01-01"),
+          endDate: day("2025-04-01"),
+        }).pipe(provideSyncDeps(deps)),
       );
     } catch (error) {
       thrown = error;
@@ -192,11 +245,10 @@ describe("page budget", () => {
     // One slice that always reports more pages.
     const { deps, upserts, logs } = makeDeps({ pagesPerSlice: 1000 });
     const result = await runSync(
-      runOverrideSync(
-        "http:override",
-        { startDate: day("2026-01-01"), endDate: day("2026-01-20") },
-        deps,
-      ),
+      runOverrideSync("http:override", {
+        startDate: day("2026-01-01"),
+        endDate: day("2026-01-20"),
+      }).pipe(provideSyncDeps(deps)),
     );
 
     assertEquals(result.pages, 44);
@@ -222,7 +274,7 @@ describe("retries and the page budget", () => {
       return attempts <= 2 ? unavailable() : answer(range, offset, signal);
     };
 
-    const result = await runSync(runOverrideSync("test", oneSlice, deps));
+    const result = await runSync(runOverrideSync("test", oneSlice).pipe(provideSyncDeps(deps)));
 
     assertEquals(result.pages, 3);
     assertEquals(result.truncated, false);
@@ -240,7 +292,7 @@ describe("retries and the page budget", () => {
       return attempts % 2 === 1 ? unavailable() : answer(range, offset, signal);
     };
 
-    const result = await runSync(runOverrideSync("test", oneSlice, deps));
+    const result = await runSync(runOverrideSync("test", oneSlice).pipe(provideSyncDeps(deps)));
 
     assertEquals(attempts, 44);
     assertEquals(result.pages, 44);
@@ -263,7 +315,7 @@ describe("retries and the page budget", () => {
 
     let thrown: unknown;
     try {
-      await runSync(runOverrideSync("test", oneSlice, deps));
+      await runSync(runOverrideSync("test", oneSlice).pipe(provideSyncDeps(deps)));
     } catch (error) {
       thrown = error;
     }
@@ -324,7 +376,7 @@ const recordsArb = (maxRecords: number, spanDays: number, minRecords = 0) =>
 
 function memorySink() {
   const upserts: HrpsRow[][] = [];
-  const deps = (fetchPage: SyncDeps["fetchPage"]): SyncDeps => ({
+  const deps = (fetchPage: SyncDepsShape["fetchPage"]): SyncDepsShape => ({
     fetchPage,
     upsert: (rows) => {
       upserts.push(rows);
@@ -360,11 +412,10 @@ describe("sync against a fake ArcGIS (properties)", () => {
           const endMs = BASE + lengthDays * MS_PER_DAY;
 
           const result = await runSync(
-            runOverrideSync(
-              "test",
-              { startDate: new Date(startMs), endDate: new Date(endMs) },
-              deps(fake.fetchPage),
-            ),
+            runOverrideSync("test", {
+              startDate: new Date(startMs),
+              endDate: new Date(endMs),
+            }).pipe(provideSyncDeps(deps(fake.fetchPage))),
           );
 
           const stored = upserts.flat().map((row) => row.globalId);
@@ -400,10 +451,8 @@ describe("sync against a fake ArcGIS (properties)", () => {
         let from = new Date(startMs);
         for (let run = 0; run < 50; run++) {
           const result = await runSync(
-            runOverrideSync(
-              "test",
-              { startDate: from, endDate: new Date(endMs) },
-              deps(fake.fetchPage),
+            runOverrideSync("test", { startDate: from, endDate: new Date(endMs) }).pipe(
+              provideSyncDeps(deps(fake.fetchPage)),
             ),
           );
           if (!result.truncated) break;
@@ -440,11 +489,10 @@ describe("sync against a fake ArcGIS (properties)", () => {
           });
           const { upserts, deps } = memorySink();
           await runSync(
-            runOverrideSync(
-              "test",
-              { startDate: new Date(BASE), endDate: new Date(BASE + 4 * MS_PER_DAY) },
-              deps(fake.fetchPage),
-            ),
+            runOverrideSync("test", {
+              startDate: new Date(BASE),
+              endDate: new Date(BASE + 4 * MS_PER_DAY),
+            }).pipe(provideSyncDeps(deps(fake.fetchPage))),
           );
           const stored = new Set(upserts.flat().map((row) => row.globalId));
           const want = expectedIds(records, BASE, BASE + 4 * MS_PER_DAY);
