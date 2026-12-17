@@ -7,7 +7,7 @@ import {
   fetchWithRetry,
   PageBudgetExhausted,
 } from "./arcgis_fetch.ts";
-import { DatabaseError, FeatureShapeError, reportedError, type SyncError } from "./sync_errors.ts";
+import { FeatureShapeError, fromDatabase, reportedError, type SyncError } from "./sync_errors.ts";
 import { InvalidCoordinatesError, mapFeatureToRow, type HrpsRow } from "./map_feature.ts";
 import { sliceRange } from "./slices.ts";
 import { computeSyncWindow } from "./sync_window.ts";
@@ -145,10 +145,9 @@ export function runSlicedSync(
         }
 
         const rows = yield* validate(attributes);
-        yield* Effect.tryPromise({
-          try: () => deps.upsert(rows, runStart),
-          catch: (cause) => new DatabaseError({ cause }),
-        }).pipe(Effect.withSpan("hrps.upsert", { attributes: { "db.row_count": rows.length } }));
+        yield* fromDatabase(() => deps.upsert(rows, runStart)).pipe(
+          Effect.withSpan("hrps.upsert", { attributes: { "db.row_count": rows.length } }),
+        );
         count += rows.length;
         completedThrough = slice.endDate;
       }
@@ -225,10 +224,7 @@ export function runScheduledSync(source: string): Effect.Effect<SyncResult, Sync
   return Effect.gen(function* () {
     const deps = yield* SyncDeps;
     const runStart = deps.now();
-    const latestDate = yield* Effect.tryPromise({
-      try: () => deps.getLatestDate(),
-      catch: (cause) => new DatabaseError({ cause }),
-    });
+    const latestDate = yield* fromDatabase(() => deps.getLatestDate());
     const window = computeSyncWindow(latestDate, runStart, DEFAULT_LOOKBACK_DAYS, BACKFILL_FLOOR);
     // ArcGIS reads `between ... and timestamp 'D'` as D at 00:00, so a window ending today would
     // leave out everything that happened today. End it at tomorrow's date to take in all of today.

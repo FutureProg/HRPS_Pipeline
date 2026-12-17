@@ -1,4 +1,4 @@
-import { Data } from "effect";
+import { Data, Effect } from "effect";
 import type { ArcgisError } from "./arcgis_fetch.ts";
 
 /** A database call failed. `cause` is the driver's error, with the Postgres reason inside. */
@@ -17,3 +17,7 @@ export type SyncError = ArcgisError | DatabaseError | FeatureShapeError;
 export function reportedError(error: unknown): unknown {
   return error instanceof DatabaseError || error instanceof FeatureShapeError ? error.cause : error;
 }
+
+/** Runs a database call, failing with a `DatabaseError` when it rejects. */
+export const fromDatabase = <A>(call: () => Promise<A>): Effect.Effect<A, DatabaseError> =>
+  Effect.tryPromise({ try: call, catch: (cause) => new DatabaseError({ cause }) });

@@ -42,13 +42,6 @@ export class ArcgisResponseError extends Data.TaggedError("ArcgisResponseError")
 /** Thrown by a page attempt when another ArcGIS request would pass the per-run budget. */
 export class PageBudgetExhausted extends Data.TaggedError("PageBudgetExhausted") {}
 
-export type ArcgisError =
-  | ArcgisNetworkError
-  | ArcgisTimeoutError
-  | ArcgisHttpError
-  | ArcgisServiceError
-  | ArcgisResponseError;
-
 const arcgisErrors = [
   ArcgisNetworkError,
   ArcgisTimeoutError,
@@ -57,11 +50,14 @@ const arcgisErrors = [
   ArcgisResponseError,
 ];
 
+/** Every way a request to ArcGIS can fail. Taken from the list above, so the two cannot drift. */
+export type ArcgisError = InstanceType<(typeof arcgisErrors)[number]>;
+
 const isArcgisError = (error: unknown): error is ArcgisError =>
   arcgisErrors.some((type) => error instanceof type);
 
 /** True for failures that may well succeed on another try. A 4xx never does. */
-export function isTransient(error: unknown): boolean {
+export function isTransient(error: unknown): error is ArcgisError {
   if (error instanceof ArcgisNetworkError || error instanceof ArcgisTimeoutError) return true;
   if (error instanceof ArcgisHttpError) return error.status === 429 || error.status >= 500;
   if (error instanceof ArcgisServiceError) return error.code === 429 || error.code >= 500;
@@ -154,7 +150,7 @@ export function fetchWithRetry(
       }),
       Effect.tapError((error) =>
         Effect.sync(() => {
-          if (isTransient(error) && isArcgisError(error)) onTransientFailure(error, attemptNumber);
+          if (isTransient(error)) onTransientFailure(error, attemptNumber);
         }),
       ),
       Effect.retry({ schedule: backoff, times: MAX_RETRIES, while: isTransient }),
