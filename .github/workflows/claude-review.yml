@@ -33,6 +33,7 @@ jobs:
   lane:
     # Dependabot runs get no secrets and a read-only token, so its PRs keep no lane for now.
     if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.draft == false &&
       github.actor != 'dependabot[bot]' &&
       github.event.action != 'unlabeled' &&
@@ -51,7 +52,7 @@ jobs:
       PR: ${{ github.event.pull_request.number }}
     steps:
       # The rules come from main, so a PR can't change the rules it's judged by.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 1
@@ -74,7 +75,7 @@ jobs:
         id: haiku
         if: steps.rules.outputs.lane != 'deep-review'
         continue-on-error: true
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allowed_bots: claude
@@ -162,6 +163,7 @@ jobs:
     needs: lane
     # Not on every push, except Claude's own: those are fixes that need checking.
     if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.action != 'synchronize' || github.actor == 'claude[bot]') &&
       github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
@@ -176,7 +178,7 @@ jobs:
       verdict: ${{ steps.verdict.outputs.verdict }}
       asks: ${{ steps.ask.outputs.asks }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
 
@@ -194,7 +196,7 @@ jobs:
           echo "id=$id" >> "$GITHUB_OUTPUT"
           echo "since=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
-      - uses: anthropics/claude-code-action@v1
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         id: claude
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -436,14 +438,14 @@ jobs:
           gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label ready-for-human
           gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "Claude has had $MAX_ROUNDS rounds at the review findings and the review still says \"Needs changes\", so this one is over to Nick. Ask \`@claude\` here to try something specific."
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.rounds.outputs.more == 'true'
         with:
           ref: ${{ github.event.pull_request.head.ref }}
           fetch-depth: 1
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         if: steps.rounds.outputs.more == 'true'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: steps.rounds.outputs.more == 'true'
         with:
           node-version: 24
@@ -490,7 +492,7 @@ jobs:
       - name: Fix the findings
         id: claude
         if: steps.rounds.outputs.more == 'true'
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allowed_bots: claude
