@@ -1,16 +1,19 @@
 # Software factory
 
-How an issue becomes a merged PR here. It is a copy of the dashboard repo's factory, without
-auto-merge: `main` deploys the production pipeline, so Nick merges every PR.
+How an issue becomes a merged PR here. It is a copy of the dashboard repo's factory.
+`main` deploys the production pipeline.
 
 | Step      | Where                                            | What happens                                                                      |
 | --------- | ------------------------------------------------ | --------------------------------------------------------------------------------- |
 | 1. Spec   | Issue                                            | The issue gets a type (Bug, Feature or Task) and a spec. Nick approves it.        |
 | 2. Build  | `claude-build.yml`                               | The `ready-for-agent` label starts Claude, which works test-first and opens a PR. |
 | 3. Verify | `ci.yml`, `integration.yml`, `claude-review.yml` | Checks run and Claude reviews.                                                    |
-| 4. Merge  | Nick                                             | Nick reads the review and merges.                                                 |
+| 4. Merge  | Nick                                             | Low-risk PRs merge themselves; Nick merges the rest.                              |
 
-- **Review lanes:** `lane: quick-look` or `lane: deep-review` (database writes, the HTTP
+- **Auto-merge:** `lane: auto-merge` is docs or tests only, under 150 lines, from Nick or
+  Claude's build. It merges when the review says "Looks good" and the required checks pass.
+  It stays off until a ruleset on `main` requires status checks.
+- **Other lanes:** `lane: quick-look` or `lane: deep-review` (database writes, the HTTP
   endpoint, config, dependencies, workflows, these instructions, or 600+ lines). Plain rules in
   `.github/scripts/pr-lane-rules.sh` come first; Haiku may only make the lane stricter.
 - **Fixes:** on Claude's own PRs, "Needs changes" starts up to 2 fix rounds, then

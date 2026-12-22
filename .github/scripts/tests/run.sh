@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 
 fails=0
 check() { # check <name> <expected lane> <files on stdin>
-  got=$(printf '%b' "$3" | ./pr-lane-rules.sh)
+  got=$(printf '%b' "$3" | PR_AUTHOR="${4:-FutureProg}" SAME_REPO="${5:-true}" ./pr-lane-rules.sh)
   if [[ "$got" == *"lane=$2"* ]]; then
     echo "ok   $1"
   else
@@ -14,7 +14,12 @@ check() { # check <name> <expected lane> <files on stdin>
   fi
 }
 
-check "docs are a quick look" quick-look 'README.md\t10\n'
+check "small docs change auto-merges" auto-merge 'README.md\t10\n'
+check "tests from Claude's build auto-merge" auto-merge 'src/slices.test.ts\t10\n' 'claude[bot]'
+check "docs from someone else are a quick look" quick-look 'README.md\t10\n' stranger
+check "docs from a fork are a quick look" quick-look 'README.md\t10\n' FutureProg false
+check "long docs change is a quick look" quick-look 'README.md\t150\n'
+check "database tests are deep review" deep-review 'src/db/client.integration.test.ts\t2\n'
 check "small app change is a quick look" quick-look 'src/slices.ts\t20\n'
 check "database code is deep review" deep-review 'src/db/client.ts\t2\n'
 check "admin auth is deep review" deep-review 'src/http_handler_helpers.ts\t2\n'

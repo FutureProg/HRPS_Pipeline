@@ -21,6 +21,6 @@ The `bug` and `enhancement` category roles are **not labels** here. They are Git
 These are managed by `.github/workflows/labels.yml` and aren't triage roles:
 
 - `ai-review`: add to a PR to ask for another Claude review.
-- `lane: quick-look`, `lane: deep-review`: the review lane a PR is in.
+- `lane: auto-merge`, `lane: quick-look`, `lane: deep-review`: the review lane a PR is in.
 - `ready-for-human` on a PR: Claude's fix rounds didn't settle the review, so the PR waits for Nick.
-- `needs-info` on a PR: Claude asked Nick a question in a review comment (a line starting "Question for Nick"), or the review said it needs a person. Claude @mentions him. While it's on, the fix job stays off. Nick replies, then removes the label, which starts a fix round that reads his answer and gets a fresh 2 rounds. An `@claude` comment still works with the label on.
+- `needs-info` on a PR: Claude asked Nick a question in a review comment (a line starting "Question for Nick"), or the review said it needs a person. Claude @mentions him. While it's on, the fix and auto-merge jobs stay off. Nick replies, then removes the label, which starts a fix round that reads his answer and gets a fresh 2 rounds. An `@claude` comment still works with the label on.

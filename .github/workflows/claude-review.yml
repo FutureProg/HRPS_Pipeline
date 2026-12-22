@@ -1,18 +1,19 @@
-# Sorts each PR into a review lane and reviews it. Runs on Nick's Claude
-# subscription through the CLAUDE_CODE_OAUTH_TOKEN secret. Nothing merges itself:
-# main deploys the production pipeline, so Nick merges every PR.
+# Sorts each PR into a review lane, reviews it, and merges the low-risk ones. Runs
+# on Nick's Claude subscription through the CLAUDE_CODE_OAUTH_TOKEN secret.
 #
 # 1. lane:   plain rules (.github/scripts/pr-lane-rules.sh) set the most relaxed lane
 #            a PR may get, then Haiku may make it stricter, never looser.
 # 2. review: Sonnet reviews when a PR opens or leaves draft, not on every push.
 #            Add the "ai-review" label to ask for another review after changes.
-# 3. fix:    on PRs Claude's build opened, when the review says "Needs changes",
+# 3. merge:  only for the Auto-merge lane, only when the review says "Looks good", and
+#            only when main requires status checks. main deploys to production.
+# 4. fix:    on PRs Claude's build opened, when the review says "Needs changes",
 #            Claude fixes the findings and pushes. That push gets a fresh review.
 #            After 2 rounds it stops and hands the PR to Nick (ready-for-human).
-# 4. needs-info: the review and the fixer ask Nick questions in their own comments
+# 5. needs-info: the review and the fixer ask Nick questions in their own comments
 #            (inline or summary), starting a line with "**Question for Nick:**".
 #            The workflow spots that marker, labels the PR "needs-info" and pings him.
-#            The fix job stays off while the label is on. Nick answers, then removes
+#            The fix and merge jobs stay off while the label is on. Nick answers, then removes
 #            the label, which starts a fix round that reads his answer.
 name: Claude code review
 on:
@@ -52,12 +53,23 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 1
 
+      - name: Turn off auto-merge after a new push
+        if: github.event.action == 'synchronize'
+        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto || true
+
       - name: Apply the plain rules
         id: rules
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
             --jq '.[] | [.filename, (.changes | tostring)] | @tsv' > files.tsv
-          .github/scripts/pr-lane-rules.sh < files.tsv | tee -a "$GITHUB_OUTPUT"
+          if [ -x .github/scripts/pr-lane-rules.sh ]; then
+            .github/scripts/pr-lane-rules.sh < files.tsv | tee -a "$GITHUB_OUTPUT"
+          else
+            printf 'lane=deep-review\nreason=The lane rules are not on main yet.\n' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Ask Haiku whether it should be stricter
         id: haiku
@@ -71,7 +83,7 @@ jobs:
             --model haiku
             --max-turns 6
             --allowedTools "Bash(gh pr view:*),Bash(gh pr diff:*)"
-            --json-schema '{"type":"object","properties":{"lane":{"type":"string","enum":["quick-look","deep-review"]},"reason":{"type":"string"}},"required":["lane","reason"]}'
+            --json-schema '{"type":"object","properties":{"lane":{"type":"string","enum":["auto-merge","quick-look","deep-review"]},"reason":{"type":"string"}},"required":["lane","reason"]}'
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
@@ -84,7 +96,9 @@ jobs:
             (${{ steps.rules.outputs.reason }})
             You may keep that lane or pick a stricter one, never a looser one.
             From most relaxed to strictest:
-            - quick-look: docs, tests, or a small, clear feature or bug fix.
+            - auto-merge: only docs or tests, with no change to how the pipeline
+              behaves and nothing a person should eyeball.
+            - quick-look: a small, clear feature or bug fix.
             - deep-review: what gets written to the database, the sync window,
               security, secrets, config, wide changes, anything surprising, or
               you aren't sure.
@@ -98,11 +112,18 @@ jobs:
           RULES_REASON: ${{ steps.rules.outputs.reason }}
           HAIKU: ${{ steps.haiku.outputs.structured_output }}
         run: |
+          rank() { case "$1" in auto-merge) echo 0 ;; quick-look) echo 1 ;; *) echo 2 ;; esac; }
           lane="$RULES_LANE"
           reason="$RULES_REASON"
           haiku_lane=$(printf '%s' "$HAIKU" | jq -r '.lane // empty' 2>/dev/null || true)
           haiku_reason=$(printf '%s' "$HAIKU" | jq -r '.reason // empty' 2>/dev/null || true)
-          if [ "$haiku_lane" = "deep-review" ] && [ "$lane" != "deep-review" ]; then
+          if [ "$lane" != "deep-review" ] && [ -z "$haiku_lane" ]; then
+            # Haiku didn't answer, so be careful: no auto-merge.
+            if [ "$lane" = "auto-merge" ]; then
+              lane="quick-look"
+              reason="$reason The AI lane check didn't finish, so it won't auto-merge."
+            fi
+          elif [ -n "$haiku_lane" ] && [ "$(rank "$haiku_lane")" -gt "$(rank "$lane")" ]; then
             lane="$haiku_lane"
             reason="$haiku_reason"
           fi
@@ -118,13 +139,15 @@ jobs:
           LANE: ${{ steps.final.outputs.lane }}
           REASON: ${{ steps.final.outputs.reason }}
         run: |
-          for l in quick-look deep-review; do
+          for l in auto-merge quick-look deep-review; do
             if [ "$l" != "$LANE" ]; then
               gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --remove-label "lane: $l" 2>/dev/null || true
             fi
           done
-          gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label "lane: $LANE"
+          gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label "lane: $LANE" \
+            || echo "::warning::Couldn't add the lane label. Has Sync labels run?"
           case "$LANE" in
+            auto-merge) title="Auto-merge"; next="If the Claude review says \"Looks good\", this merges itself once the checks pass." ;;
             quick-look) title="Quick look"; next="Claude reviews it, then Nick merges." ;;
             *) title="Deep review"; next="Nick reviews this one closely before merging." ;;
           esac
@@ -240,7 +263,8 @@ jobs:
                **Check after merge:** what to look at in Cloudflare or the data
                after the next run, or "Nothing to check".
             6. Return the same verdict: "looks-good" only if you found nothing
-               Blocking or Should fix; "needs-changes" if anything should be fixed;
+               Blocking or Should fix and you'd be happy for it to merge without
+               a person reading it; "needs-changes" if anything should be fixed;
                otherwise "needs-human". Use "needs-human" for a call only Nick can make
                (product direction, an unclear spec), not for code you could fix.
 
@@ -288,7 +312,7 @@ jobs:
             else
               what="wants a person to take a closer look; see the review summary above"
             fi
-            printf '<!-- claude-needs-info -->\n@FutureProg, the review %s.\n\nReply there (and update the issue if the spec changes), then remove the `needs-info` label. That starts a fix round that reads your answer. Until then Claude won'"'"'t push fixes.\n' "$what" > ask.md
+            printf '<!-- claude-needs-info -->\n@FutureProg, the review %s.\n\nReply there (and update the issue if the spec changes), then remove the `needs-info` label. That starts a fix round that reads your answer. Until then Claude won'"'"'t push fixes or auto-merge.\n' "$what" > ask.md
             gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file ask.md
           fi
           echo "asks=$asks" >> "$GITHUB_OUTPUT"
@@ -318,6 +342,42 @@ jobs:
           else
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID" || true
           fi
+
+  merge:
+    needs: [lane, review]
+    if: >-
+      needs.lane.outputs.lane == 'auto-merge' &&
+      needs.review.outputs.verdict == 'looks-good' &&
+      needs.review.outputs.asks != 'true' &&
+      !contains(github.event.pull_request.labels.*.name, 'needs-info')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Turn on auto-merge
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          if ! required=$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/$BASE" \
+              --jq '[.[] | select(.type == "required_status_checks")] | length') || [ "$required" = "0" ]; then
+            echo "::warning::$BASE has no required status checks, so this won't auto-merge."
+            exit 0
+          fi
+          # Only merge the commit that was reviewed.
+          current=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
+          if [ "$current" != "$HEAD_SHA" ]; then
+            echo "The PR changed after the review, so it won't auto-merge."
+            exit 0
+          fi
+          gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$HEAD_SHA"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" \
+            --body "Auto-merge is on: the review said \"Looks good\", so this merges itself once the required checks pass. Turn it off from the PR page to stop it."
 
   fix:
     needs: [lane, review]
