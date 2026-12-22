@@ -237,7 +237,9 @@ jobs:
                - Standards: correctness bugs, security (especially database
                  writes and the admin endpoint), data loss (HRPS only serves the
                  last 365 days, so a missed record may be gone for good),
-                 missing tests, and the conventions in CLAUDE.md. Skip style nits a
+                 missing tests, and the conventions in CLAUDE.md. A dependency
+                 added or upgraded without the call-out CLAUDE.md asks for is
+                 "Should fix". Skip style nits a
                  linter would catch.
                Size the review to the change:
                - Small and simple (roughly under 150 changed lines, a few files,
@@ -502,6 +504,20 @@ jobs:
             } > "$RUNNER_TEMP/nick-answer.md"
           fi
 
+      # Lets Claude publish PR artifacts (used to explain dependency changes).
+      - name: Install gh pr-artifact
+        if: steps.rounds.outputs.more == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dir="$RUNNER_TEMP/gh-pr-artifact"
+          git init -q "$dir"
+          git -C "$dir" fetch -q --depth 1 https://github.com/github/gh-pr-artifact.git 623c37aff99ce6b672a6aae52a7d004f62298146 # v0.5.1
+          git -C "$dir" checkout -q FETCH_HEAD
+          cd "$dir"
+          go build -o gh-pr-artifact .
+          gh extension install .
+
       # Plugins come from a fixed commit, not whatever is newest.
       - name: Get the skills plugin
         if: steps.rounds.outputs.more == 'true'
@@ -529,7 +545,7 @@ jobs:
           claude_args: |
             --model sonnet
             --max-turns 60
-            --allowedTools "Read,Edit,Write,Glob,Grep,Skill,Bash(pnpm exec vp check:*),Bash(pnpm exec vp test:*),Bash(pnpm run check:*),Bash(pnpm run typecheck:*),Bash(pnpm test:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git rm:*),Bash(git mv:*),Bash(git push origin HEAD:${{ github.event.pull_request.head.ref }}),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*)"
+            --allowedTools "Bash(pnpm add:*),Bash(pnpm remove:*),Bash(pnpm update:*),Bash(gh pr-artifact publish:*),Read,Edit,Write,Glob,Grep,Skill,Bash(pnpm exec vp check:*),Bash(pnpm exec vp test:*),Bash(pnpm run check:*),Bash(pnpm run typecheck:*),Bash(pnpm test:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git add:*),Bash(git commit:*),Bash(git rm:*),Bash(git mv:*),Bash(git push origin HEAD:${{ github.event.pull_request.head.ref }}),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*)"
             --json-schema '{"type":"object","properties":{"pushed":{"type":"boolean"},"summary":{"type":"string"},"replies":{"type":"array","items":{"type":"object","properties":{"comment_id":{"type":"integer"},"body":{"type":"string"}},"required":["comment_id","body"]}}},"required":["pushed","summary","replies"]}'
           prompt: |
             REPO: ${{ github.repository }}
@@ -579,7 +595,11 @@ jobs:
                  plain sentences on what you changed, or why you didn't.
                - summary: two or three sentences on this round, for the PR.
 
-            Never: edit anything under .github/, add or upgrade dependencies,
+            Dependencies: you may add or upgrade them when a fix needs it.
+            Then follow "Dependency changes" in CLAUDE.md, and say so in your
+            summary.
+
+            Never: edit anything under .github/,
             change database schemas or migrations, touch secrets or deploy
             config, deploy, connect to the production database, force-push, approve or merge the PR, or work on anything
             beyond the findings. Write in plain, friendly Canadian English.

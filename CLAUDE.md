@@ -11,6 +11,18 @@ ArcGIS into Postgres. `README.md` has the design, `CONTEXT.md` the vocabulary.
   `integration.yml` workflow runs both on every PR.
 - Write in plain, friendly Canadian English.
 
+## Dependency changes
+
+Adding or upgrading a dependency is fine when the work needs it, but never quietly.
+
+1. In the PR description, under "Dependency changes", list each package with its old and new
+   version.
+2. Publish a PR artifact with the reasoning: why it's needed, what else you considered, and
+   what it costs (bundle size, maintenance, new install scripts). Write it to
+   `dependency-changes.md` (don't commit it), then run
+   `gh pr-artifact publish <PR number> --name dependency-changes --body-file dependency-changes.md`.
+3. If publishing fails, put the same reasoning in the PR description and say that it failed.
+
 ## Agent skills
 
 - **Issue tracker:** GitHub Issues with built-in issue types. See `docs/agents/issue-tracker.md`.
