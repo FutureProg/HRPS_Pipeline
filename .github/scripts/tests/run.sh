@@ -20,6 +20,11 @@ check "docs from someone else are a quick look" quick-look 'README.md\t10\n' str
 check "docs from a fork are a quick look" quick-look 'README.md\t10\n' FutureProg false
 check "long docs change is a quick look" quick-look 'README.md\t150\n'
 check "database tests are deep review" deep-review 'src/db/client.integration.test.ts\t2\n'
+check "a removed test is a quick look" quick-look 'src/slices.test.ts\t40\tremoved\n'
+check "code renamed to docs is a quick look" quick-look 'notes.md\t0\trenamed\nsrc/slices.ts\t0\trenamed\n'
+check "risky file renamed away is deep review" deep-review 'notes.md\t0\trenamed\nsrc/worker.ts\t0\trenamed\n'
+check "domain docs are deep review" deep-review 'CONTEXT.md\t2\n'
+check "nested agent instructions are deep review" deep-review 'src/CLAUDE.md\t2\n'
 check "small app change is a quick look" quick-look 'src/slices.ts\t20\n'
 check "database code is deep review" deep-review 'src/db/client.ts\t2\n'
 check "admin auth is deep review" deep-review 'src/http_handler_helpers.ts\t2\n'

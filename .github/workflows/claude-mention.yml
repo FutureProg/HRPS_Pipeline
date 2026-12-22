@@ -61,20 +61,27 @@ jobs:
       # Install the PR's own dependencies so checks and tests run against them.
       # No saved git credentials and no install scripts, so PR code cannot reuse
       # the write token or run during install.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: refs/pull/${{ github.event.issue.number || github.event.pull_request.number }}/head
           fetch-depth: 1
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - uses: anthropics/claude-code-action@v1
+      # Plugins come from a fixed commit, not whatever is newest.
+      - name: Get the skills plugin
+        run: |
+          git init -q "$RUNNER_TEMP/skills"
+          git -C "$RUNNER_TEMP/skills" fetch -q --depth 1 https://github.com/mattpocock/skills.git 6634aff3416b6cd9cc6ac825ab68349096ff35eb
+          git -C "$RUNNER_TEMP/skills" checkout -q FETCH_HEAD
+
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # The action blocks commands that run the PR's code (vp check, tests) on
@@ -83,7 +90,8 @@ jobs:
           # can't run a fork's code with secrets.
           restrict_untrusted_prs: ${{ (github.event.issue.user.login || github.event.pull_request.user.login) != 'claude[bot]' }}
           track_progress: true
-          plugin_marketplaces: https://github.com/mattpocock/skills.git
+          plugin_marketplaces: ${{ runner.temp }}/skills
+          include_comments_by_actor: "FutureProg,claude[bot],github-actions[bot]"
           plugins: mattpocock-skills@mattpocock
           claude_args: |
             --model sonnet

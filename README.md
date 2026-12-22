@@ -131,3 +131,8 @@ import `@std/testing/bdd` and `@std/assert`, which `test-shims/` maps onto Vites
 
 `src/db/client.integration.test.ts` runs the upsert against a real Postgres (Testcontainers, or
 `TEST_DATABASE_URL`) and is excluded from the default test run since it needs a database.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). It doesn't cover the Halton Regional Police Service
+data, including `crime_map_jan_1_2024.geojson`, which stays under HRPS's terms.

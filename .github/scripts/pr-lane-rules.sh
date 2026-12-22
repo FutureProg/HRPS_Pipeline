@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Plain-rule PR classifier (software factory).
 #
-# Reads the PR's changed files on stdin, one per line as "<path><TAB><lines changed>",
+# Reads the PR's changed files on stdin, one per line as "<path><TAB><lines changed><TAB><status>"
+# (a renamed file is listed under both names),
 # and prints two lines:
 #   lane=<auto-merge|quick-look|deep-review>
 #   reason=<one sentence>
@@ -19,7 +20,7 @@ is_deep_path() {
     src/db/* | db-migration/* | src/worker.ts | src/http_handler_helpers.ts | src/sync_deps_live.ts) return 0 ;;
     *.config.ts | tsconfig.json | .env*) return 0 ;;
     # The factory's own instructions.
-    CLAUDE.md | docs/agents/*) return 0 ;;
+    CLAUDE.md | */CLAUDE.md | AGENTS.md | */AGENTS.md | CONTEXT.md | adrs/* | .claude/* | docs/agents/*) return 0 ;;
   esac
   return 1
 }
@@ -36,12 +37,15 @@ total=0
 files=0
 deep=""
 all_low_risk=true
-while IFS=$'\t' read -r path changes; do
+while IFS=$'\t' read -r path changes status; do
   [ -z "$path" ] && continue
   files=$((files + 1))
   total=$((total + ${changes:-0}))
   if is_deep_path "$path" && [ -z "$deep" ]; then deep="$path"; fi
-  if ! is_low_risk_path "$path"; then all_low_risk=false; fi
+  # A removed or renamed file (a lost test, say) is never low risk.
+  if ! is_low_risk_path "$path" || [ "$status" = "removed" ] || [ "$status" = "renamed" ]; then
+    all_low_risk=false
+  fi
 done
 
 if [ "$files" -eq 1 ]; then file_word="file"; else file_word="files"; fi
