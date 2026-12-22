@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Plain-rule PR classifier (software factory).
+#
+# Reads the PR's changed files on stdin, one per line as "<path><TAB><lines changed>",
+# and prints two lines:
+#   lane=<quick-look|deep-review>
+#   reason=<one sentence>
+#
+# The rules set the most relaxed lane a PR may get. The AI can only make it stricter.
+set -euo pipefail
+
+# Paths that always need Nick's close review.
+is_deep_path() {
+  case "$1" in
+    .github/*) return 0 ;;
+    package.json | pnpm-lock.yaml | pnpm-workspace.yaml | .npmrc) return 0 ;;
+    # What gets written to the database, and the way in over HTTP.
+    src/db/* | db-migration/* | src/worker.ts | src/http_handler_helpers.ts | src/sync_deps_live.ts) return 0 ;;
+    *.config.ts | tsconfig.json | .env*) return 0 ;;
+    # The factory's own instructions.
+    CLAUDE.md | docs/agents/*) return 0 ;;
+  esac
+  return 1
+}
+
+total=0
+files=0
+deep=""
+while IFS=$'\t' read -r path changes; do
+  [ -z "$path" ] && continue
+  files=$((files + 1))
+  total=$((total + ${changes:-0}))
+  if is_deep_path "$path" && [ -z "$deep" ]; then deep="$path"; fi
+done
+
+if [ "$files" -eq 1 ]; then file_word="file"; else file_word="files"; fi
+
+if [ -n "$deep" ]; then
+  echo "lane=deep-review"
+  echo "reason=It changes $deep, which is in a risky area."
+elif [ "$total" -ge 600 ]; then
+  echo "lane=deep-review"
+  echo "reason=It's a large change ($total lines)."
+else
+  echo "lane=quick-look"
+  echo "reason=It's a contained change ($files $file_word, $total lines)."
+fi
