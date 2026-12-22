@@ -15,9 +15,15 @@
 #            The workflow spots that marker, labels the PR "needs-info" and pings him.
 #            The fix and merge jobs stay off while the label is on. Nick answers, then removes
 #            the label, which starts a fix round that reads his answer.
+# Runs on pull_request_target, so GitHub always uses this file as it is on main, even
+# for a PR that edits it. Anthropic's token exchange only accepts a workflow identical
+# to the one on the default branch; on plain pull_request, a PR that touched this file
+# was skipped and nobody reviewed it. Nothing here runs the PR's code except the fix
+# job, which is limited to Claude's own PRs from this repo. The lane and review jobs
+# read the PR through the API and check out the base branch, never the PR head.
 name: Claude code review
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, reopened, ready_for_review, synchronize, labeled, unlabeled]
 
 concurrency:
