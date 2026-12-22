@@ -3,6 +3,10 @@
 # Claude works on a fix/, feature/ or chore/ branch (from the issue type), then opens a PR.
 # The PR is opened by the Claude GitHub App, so CI, the integration tests and the
 # Claude review all run on it. Nick still reviews and merges every PR.
+#
+# If the issue still has open blockers (GitHub's "blocked by" relation), the build holds:
+# the "gate" job leaves a note on the issue and the build job doesn't run.
+# claude-unblock.yml starts it later, once the last blocker closes.
 name: Claude build
 on:
   issues:
@@ -14,11 +18,66 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  # Decides whether the issue can be built yet. Only the checks that decide who may
+  # start a build live here, and the build job needs this one to pass.
+  gate:
     # Only Nick's own issues: anyone else could edit their issue after it's labelled.
+    # The Claude app is allowed as the sender too, because claude-unblock.yml re-adds the
+    # label as the app when a blocker closes. The hold notes it relies on come from this job.
     if: >-
       github.event.label.name == 'ready-for-agent' && github.event.issue.state == 'open' &&
-      github.event.issue.user.login == 'FutureProg' && github.event.sender.login == 'FutureProg'
+      github.event.issue.user.login == 'FutureProg' &&
+      (github.event.sender.login == 'FutureProg' || github.event.sender.login == 'claude[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      go: ${{ steps.check.outputs.go }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+      - name: Check the issue's blockers
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          result=$(gh api --paginate "repos/$REPO/issues/$ISSUE/dependencies/blocked_by" \
+            | jq -s 'add // []' | .github/scripts/blockers-state.sh)
+          state=$(printf '%s\n' "$result" | sed -n 1p)
+          refs=$(printf '%s\n' "$result" | sed -n 2p)
+          last=$(gh api --paginate "repos/$REPO/issues/$ISSUE/comments" \
+            | jq -s 'add // []' | .github/scripts/last-factory-marker.sh)
+          echo "Blockers: $state ${refs}. Last factory note: ${last:-none}"
+          case "$state" in
+            clear)
+              echo "go=true" >> "$GITHUB_OUTPUT"
+              # Close out an earlier hold, so the unblock sweep doesn't start it twice.
+              case "$last" in
+                held-*) gh issue comment "$ISSUE" --repo "$REPO" --body $'<!-- factory:started -->\nNo open blockers, so the build is starting.' ;;
+              esac
+              ;;
+            waiting)
+              echo "go=false" >> "$GITHUB_OUTPUT"
+              if [ "$last" != "held-waiting" ]; then
+                gh issue comment "$ISSUE" --repo "$REPO" --body $'<!-- factory:held-waiting -->\n'"Waiting on ${refs}. The build will start by itself when they're closed."
+              fi
+              ;;
+            *)
+              echo "go=false" >> "$GITHUB_OUTPUT"
+              if [ "$last" != "held-stuck" ]; then
+                gh issue comment "$ISSUE" --repo "$REPO" --body $'<!-- factory:held-stuck -->\n'"@FutureProg ${refs} was closed without being finished (not planned or a duplicate), so I haven't built this. Re-add the \`ready-for-agent\` label when you're happy to go ahead, or remove the blocker."
+              fi
+              ;;
+          esac
+
+  build:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -178,6 +237,8 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           label_trigger: ready-for-agent
           track_progress: true
+          # claude-unblock.yml re-adds the label as the Claude app when a blocker closes.
+          allowed_bots: "claude"
           include_comments_by_actor: "FutureProg,claude[bot],github-actions[bot]"
           branch_prefix: ${{ steps.prefix.outputs.prefix }}
           branch_name_template: "{{prefix}}{{entityNumber}}-${{ steps.branch.outputs.name }}"
