@@ -298,7 +298,11 @@ jobs:
             Then follow "Dependency changes" in CLAUDE.md, publishing the
             artifact after you open the PR.
 
-            Never: edit anything under .github/,
-            change database schemas or migrations, touch secrets or deploy
+            You may edit files under .github/ when the work needs it. Those PRs always
+            go to Deep review. The Claude GitHub App can't push anything under
+            .github/workflows/, so for a workflow change leave that file alone and
+            put the exact change in the PR description for Nick to apply.
+
+            Never: change database schemas or migrations, touch secrets or deploy
             config, deploy, connect to the production database, approve or merge a
             PR, or work on anything the spec doesn't ask for. Write in plain, friendly Canadian English.
