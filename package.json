@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Cloudflare Worker that syncs HRPS traffic incidents into Postgres.",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "cf dev",
