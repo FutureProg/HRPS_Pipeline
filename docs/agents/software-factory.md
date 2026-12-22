@@ -24,5 +24,11 @@ How an issue becomes a merged PR here. It is a copy of the dashboard repo's fact
 - **Questions:** lines starting "**Question for Nick:**" add `needs-info`. Nick answers, then
   removes the label, which resumes fixing.
 - **`@claude`:** works in PR comments and reviews, from Nick only (`claude-mention.yml`).
+- **Blocked issues:** `ready-for-agent` on an issue with open "blocked by" issues holds the
+  build (a "Waiting on #N" comment; the label stays on). `claude-unblock.yml` re-adds the label
+  as the Claude app once every blocker is closed as completed. It runs when an issue closes,
+  when a build finishes, daily at 14:17 UTC and by hand, and releases one issue at a time when no
+  build is running, so a chain builds in order. A blocker closed as "not planned" or a duplicate
+  keeps it held and tags Nick once. Only `github-actions[bot]` notes count.
 - **Labels:** `labels.yml` creates them.
 - **Limits:** everything runs on Nick's Claude subscription. One build at a time.

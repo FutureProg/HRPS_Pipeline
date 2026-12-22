@@ -1,0 +1,99 @@
+# Starts a held build when its last blocker closes.
+#
+# claude-build.yml holds an issue that has open blockers ("blocked by" on the issue)
+# and leaves a hidden note on it. This workflow finds those held issues, and when the
+# blockers are all done it re-adds the `ready-for-agent` label, which starts the build
+# the same way Nick adding it would.
+#
+# It runs when an issue closes, when a build finishes (so the next held issue goes),
+# once a day (in case a close event never fired, for example a merge by automation),
+# and by hand. GitHub doesn't start workflows from events made with the default
+# GITHUB_TOKEN, so the label is added with the Claude GitHub App's token instead
+# (claude-build.yml accepts that one sender, on Nick's own issues).
+# One issue is released per run, and only when no build is running, because GitHub
+# drops all but one waiting run of the build workflow.
+name: Claude unblock
+on:
+  issues:
+    types: [closed]
+  workflow_run:
+    workflows: ["Claude build"]
+    types: [completed]
+  schedule:
+    - cron: "17 14 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: claude-unblock
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+
+      - name: Find a held issue that is unblocked
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          busy=$(( $(gh run list --repo "$REPO" --workflow claude-build.yml --status in_progress --json databaseId --jq length) \
+            + $(gh run list --repo "$REPO" --workflow claude-build.yml --status queued --json databaseId --jq length) ))
+          if [ "$busy" -gt 0 ]; then
+            echo "A build is running. The next run of this workflow will look again."
+            exit 0
+          fi
+          for n in $(gh issue list --repo "$REPO" --label ready-for-agent --state open --json number --jq '.[].number' | sort -n); do
+            last=$(gh api --paginate "repos/$REPO/issues/$n/comments" | jq -s 'add // []' | .github/scripts/last-factory-marker.sh)
+            case "$last" in held-*) ;; *) continue ;; esac
+            state=$(gh api --paginate "repos/$REPO/issues/$n/dependencies/blocked_by" \
+              | jq -s 'add // []' | .github/scripts/blockers-state.sh | sed -n 1p)
+            echo "#$n: held ($last), blockers $state"
+            if [ "$state" = "clear" ]; then
+              echo "issue=$n" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
+
+      # The Claude action gives out the Claude GitHub App's token as an output. This
+      # one-turn Haiku run is only a way to get it, and only runs when there is an
+      # issue to release.
+      - name: Get the Claude app token
+        id: app
+        if: steps.pick.outputs.issue != ''
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: Reply with the single word OK. Don't use any tools.
+          claude_args: |
+            --model haiku
+            --max-turns 1
+
+      - name: Start the build
+        if: steps.pick.outputs.issue != ''
+        env:
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ steps.pick.outputs.issue }}
+          APP_TOKEN: ${{ steps.app.outputs.github_token }}
+          ACTIONS_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$APP_TOKEN" ]; then
+            echo "::error::No Claude app token, so #$ISSUE can't be started. Re-add the ready-for-agent label by hand."
+            exit 1
+          fi
+          # Taking the label off and putting it back is what starts the build.
+          GH_TOKEN="$APP_TOKEN" gh issue edit "$ISSUE" --repo "$REPO" --remove-label ready-for-agent
+          GH_TOKEN="$APP_TOKEN" gh issue edit "$ISSUE" --repo "$REPO" --add-label ready-for-agent
+          # Posted with the Actions token, so it counts as this workflow's own note.
+          GH_TOKEN="$ACTIONS_TOKEN" gh issue comment "$ISSUE" --repo "$REPO" \
+            --body $'<!-- factory:released -->\nAll blockers are done, so I\'ve started the build.'
