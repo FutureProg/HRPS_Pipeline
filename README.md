@@ -90,11 +90,10 @@ with `start_date` set to `completedThrough`.
 - **DB access**: [Drizzle ORM](https://orm.drizzle.team) (`drizzle-orm/postgres-js`)
 - **Validation**: [Valibot](https://valibot.dev)
 - **Retries, timeouts and the sync program**: [Effect](https://effect.website) 4
-- **Observability**: Workers Logs and Issues, plus [Sentry](https://sentry.io) (`@sentry/cloudflare`) for
-  now. See [`adrs/001-observability-service.md`](adrs/001-observability-service.md). Tracing is moving to
-  Effect spans in Cloudflare's tracing (`CloudflareTracer` from `@effect/platform-cloudflare`, a spike),
-  after which Sentry goes. `observability.traces` is enabled in `cloudflare.config.ts`, so Cloudflare
-  records them (stored traces count toward Observability billing).
+- **Observability**: Workers Logs, Issues and traces, all in Cloudflare. A thrown error, a 5xx answer or a
+  `console.error` log opens an issue. Effect spans are recorded in Cloudflare's tracing (`CloudflareTracer`
+  from `@effect/platform-cloudflare`; stored traces count toward Observability billing). See
+  [`adrs/002-cloudflare-observability.md`](adrs/002-cloudflare-observability.md).
 - **Tooling**: Vite+ (`vp`) and pnpm
 - **Testing**: Vitest through `vp test`, [Testcontainers](https://testcontainers.com) for DB integration tests
 
@@ -116,12 +115,10 @@ pnpm exec cf deploy                    # needs HYPERDRIVE_ID; Workers Builds nor
 
 ## Configuration
 
-| Name                    | Kind     | Description                                                                                                               |
-| ----------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `HYPERDRIVE`            | binding  | Hyperdrive config for the Postgres database (`HYPERDRIVE_ID` is read from the environment when building, never committed) |
-| `PIPELINE_ADMIN_SECRET` | secret   | Bearer token for the admin endpoint. Without it the endpoint answers 503                                                  |
-| `SENTRY_DSN`            | secret   | Sentry DSN for logging and tracing                                                                                        |
-| `SENTRY_ENVIRONMENT`    | variable | Optional, defaults to `production`                                                                                        |
+| Name                    | Kind    | Description                                                                                                               |
+| ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `HYPERDRIVE`            | binding | Hyperdrive config for the Postgres database (`HYPERDRIVE_ID` is read from the environment when building, never committed) |
+| `PIPELINE_ADMIN_SECRET` | secret  | Bearer token for the admin endpoint. Without it the endpoint answers 503                                                  |
 
 `.env.schema` still describes the variables used by `db-migration/` and the integration tests.
 

@@ -1,4 +1,3 @@
-import * as Sentry from "@sentry/cloudflare";
 import { Effect, Layer } from "effect";
 import { requestPage } from "./arcgis_fetch.ts";
 import { buildArcgisQueryParams } from "./arcgis_query.ts";
@@ -26,24 +25,9 @@ export const syncDepsLive = (connectionString: string): Layer.Layer<SyncDeps> =>
         fetchPage: (range, offset, signal) => {
           const params = buildArcgisQueryParams(range.startDate, range.endDate, offset);
           const url = `${ARCGIS_BASE_URL}?${new URLSearchParams(params).toString()}`;
-          return Sentry.startSpan(
-            {
-              name: "GET Crime_Map features",
-              op: "http.client",
-              attributes: { "arcgis.offset": offset },
-            },
-            () => requestPage(url, signal),
-          );
+          return requestPage(url, signal);
         },
-        upsert: (rows, runStart) =>
-          Sentry.startSpan(
-            {
-              name: "upsert crime rows",
-              op: "db.query",
-              attributes: { "db.row_count": rows.length },
-            },
-            () => upsertRows(db, rows, runStart),
-          ),
+        upsert: (rows, runStart) => upsertRows(db, rows, runStart),
         getLatestDate: () => getLatestDate(db),
         log,
         now: () => new Date(),
