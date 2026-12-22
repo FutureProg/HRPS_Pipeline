@@ -1,5 +1,4 @@
-import { assertEquals } from "@std/assert";
-import { describe, it } from "@std/testing/bdd";
+import { describe, expect, it } from "vite-plus/test";
 import { Effect } from "effect";
 import { fetchAllFeatures, type ArcgisPage } from "./arcgis_fetch.ts";
 import { buildArcgisQueryParams } from "./arcgis_query.ts";
@@ -56,7 +55,7 @@ describe("ArcGIS Crime_Map service (live contract)", () => {
     const layer = await getJson(`${LAYER_URL}?f=json`);
     const types = Object.fromEntries(layer.fields.map((f: any) => [f.name, f.type]));
 
-    assertEquals(types, {
+    expect(types).toEqual({
       OBJECTID: "esriFieldTypeOID",
       CASE_NO: "esriFieldTypeString",
       DATE: "esriFieldTypeDate",
@@ -81,18 +80,18 @@ describe("ArcGIS Crime_Map service (live contract)", () => {
 
     // The page size we ask for is honoured and records are not skipped or repeated, even though
     // many records share a DATE. If this fails, the tie risk in the paging query is real.
-    assertEquals(features.length, expected.count);
-    assertEquals(new Set(features.map((f) => f.OBJECTID)).size, expected.count);
-    assertEquals(expected.count > 0, true);
+    expect(features.length).toEqual(expected.count);
+    expect(new Set(features.map((f) => f.OBJECTID)).size).toEqual(expected.count);
+    expect(expected.count > 0).toEqual(true);
   });
 
   it("returns records that our row mapping accepts, with usable coordinates", async () => {
     const page = await fetchOurPage(START, END, 0);
 
-    assertEquals(page.features.length > 0, true);
+    expect(page.features.length > 0).toEqual(true);
     for (const feature of page.features) {
       const row = mapFeatureToRow(feature.attributes);
-      assertEquals(Number.isFinite(row.latitude) && Number.isFinite(row.longitude), true);
+      expect(Number.isFinite(row.latitude) && Number.isFinite(row.longitude)).toEqual(true);
     }
   });
 
@@ -103,7 +102,7 @@ describe("ArcGIS Crime_Map service (live contract)", () => {
     };
     const page = await getJson(queryUrl(params));
 
-    assertEquals(page.features.length > 0, true);
+    expect(page.features.length > 0).toEqual(true);
   });
 
   describe("date range edges (what the fake ArcGIS assumes)", () => {
@@ -125,10 +124,9 @@ describe("ArcGIS Crime_Map service (live contract)", () => {
 
       const asBoth = await getJson(between(day, day));
 
-      assertEquals(
+      expect(
         asBoth.features.some((f: any) => f.attributes.OBJECTID === atMidnight.OBJECTID),
-        true,
-      );
+      ).toEqual(true);
     });
 
     it("leaves out records later on the end day (so the routine sync ends tomorrow)", async () => {
@@ -148,14 +146,13 @@ describe("ArcGIS Crime_Map service (live contract)", () => {
           }),
         )
       ).features[0].attributes;
-      assertEquals(newest.DATE % DAY !== 0, true);
+      expect(newest.DATE % DAY !== 0).toEqual(true);
 
       const day = isoDay(newest.DATE);
       const dayBefore = isoDay(newest.DATE - DAY);
       const included = await getJson(between(dayBefore, day));
 
-      assertEquals(
-        included.features.some((f: any) => f.attributes.OBJECTID === newest.OBJECTID),
+      expect(included.features.some((f: any) => f.attributes.OBJECTID === newest.OBJECTID)).toEqual(
         false,
       );
     });

@@ -3,9 +3,14 @@ import postgres from "postgres";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { ARCGIS_BASE_URL, DAILY_SYNC_SCHEDULE } from "./constants.ts";
 import { createFakeArcgis, type FakeRecord } from "./testing/fake_arcgis.ts";
-// The real migrations, so the table cannot drift from what production has.
-import createTable from "../db-migration/migrations/20260915234905_needy_colossus/migration.sql?raw";
-import addTimestamps from "../db-migration/migrations/20261014175650_add_inserted_updated_at/migration.sql?raw";
+
+// The real migrations, so the table cannot drift from what production has. Vite picks up every
+// migration folder, in name (and so timestamp) order.
+const migrations = import.meta.glob<string>("../db-migration/migrations/*/migration.sql", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
 
 // These run the real Worker entry inside workerd (the Workers runtime), with a real Postgres
 // behind the Hyperdrive binding and ArcGIS replaced by the in-process fake.
@@ -52,7 +57,9 @@ describe("worker in workerd", () => {
     const db = sql();
     await db.unsafe("DROP SCHEMA IF EXISTS safe_streets_halton CASCADE");
     // postgres.js runs one statement per call here, so split the drizzle migration files.
-    for (const file of [createTable, addTimestamps]) {
+    for (const file of Object.keys(migrations)
+      .sort()
+      .map((path) => migrations[path])) {
       for (const statement of file.split("--> statement-breakpoint")) {
         await db.unsafe(statement);
       }

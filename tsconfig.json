@@ -9,19 +9,14 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "isolatedModules": true,
-    "paths": {
-      "@std/testing/bdd": ["./test-shims/bdd.ts"],
-      "@std/assert": ["./test-shims/assert.ts"]
-    },
     "skipLibCheck": true
   },
   "include": [
     "src",
-    "test-shims",
     "cloudflare.config.ts",
     "vite.config.ts",
     "vite.integration.config.ts",
     ".cloudflare/types"
   ],
-  "exclude": ["node_modules", "dist", "db-migration", "main.ts", "src/monitor.ts"]
+  "exclude": ["node_modules", "dist", "db-migration"]
 }

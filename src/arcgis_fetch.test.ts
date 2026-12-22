@@ -1,8 +1,6 @@
-import { assertEquals } from "@std/assert";
-import { describe, it } from "@std/testing/bdd";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { vi } from "vite-plus/test";
 import {
   ArcgisHttpError,
   ArcgisNetworkError,
@@ -31,7 +29,7 @@ describe("fetchAllFeatures", () => {
   it("returns all attributes from a single page when the limit isn't exceeded", async () => {
     const results = await runWithTestClock(fetchAllFeatures(() => Effect.succeed(page([1, 2]))));
 
-    assertEquals(results, [{ OBJECTID: 1 }, { OBJECTID: 2 }]);
+    expect(results).toEqual([{ OBJECTID: 1 }, { OBJECTID: 2 }]);
   });
 
   it("follows exceededTransferLimit by requesting the next offset", async () => {
@@ -44,8 +42,8 @@ describe("fetchAllFeatures", () => {
       }),
     );
 
-    assertEquals(offsets, [0, 2]);
-    assertEquals(results, [{ OBJECTID: 1 }, { OBJECTID: 2 }, { OBJECTID: 3 }]);
+    expect(offsets).toEqual([0, 2]);
+    expect(results).toEqual([{ OBJECTID: 1 }, { OBJECTID: 2 }, { OBJECTID: 3 }]);
   });
 
   it("pauses 2 s before asking for the next page", async () => {
@@ -59,9 +57,9 @@ describe("fetchAllFeatures", () => {
           }),
         );
         yield* TestClock.adjust("1999 millis");
-        assertEquals(requests, 1);
+        expect(requests).toEqual(1);
         yield* TestClock.adjust("1 millis");
-        assertEquals(requests, 2);
+        expect(requests).toEqual(2);
         yield* Fiber.join(fiber);
       }),
     );
@@ -106,8 +104,8 @@ describe("fetchWithRetry", () => {
 
       const result = await runWithTestClock(fetchWithRetry(attempt));
 
-      assertEquals(state.attempts, 2);
-      assertEquals(result, page([1]));
+      expect(state.attempts).toEqual(2);
+      expect(result).toEqual(page([1]));
     });
   }
 
@@ -122,8 +120,8 @@ describe("fetchWithRetry", () => {
     it(`does not retry ${name}`, async () => {
       const { state, attempt } = flaky(failure);
 
-      assertEquals(await failureOf(attempt), failure);
-      assertEquals(state.attempts, 1);
+      expect(await failureOf(attempt)).toEqual(failure);
+      expect(state.attempts).toEqual(1);
     });
   }
 
@@ -132,8 +130,8 @@ describe("fetchWithRetry", () => {
 
     const error = await failureOf(attempt);
 
-    assertEquals(state.attempts, 4);
-    assertEquals((error as ArcgisHttpError).status, 503);
+    expect(state.attempts).toEqual(4);
+    expect((error as ArcgisHttpError).status).toEqual(503);
   });
 
   it("backs off about 1 s, 2 s, then 4 s, with jitter of 20%", async () => {
@@ -150,9 +148,9 @@ describe("fetchWithRetry", () => {
         }
         const gaps = startedAt.slice(1).map((time, i) => time - startedAt[i]);
 
-        assertEquals(gaps.length, 3);
+        expect(gaps.length).toEqual(3);
         for (const [i, nominal] of [1000, 2000, 4000].entries()) {
-          assertEquals(gaps[i] >= nominal * 0.8 && gaps[i] <= nominal * 1.2 + 1, true);
+          expect(gaps[i] >= nominal * 0.8 && gaps[i] <= nominal * 1.2 + 1).toEqual(true);
         }
         yield* Fiber.join(fiber);
       }),
@@ -171,15 +169,15 @@ describe("fetchWithRetry", () => {
       Effect.gen(function* () {
         const fiber = yield* Effect.forkChild(Effect.flip(fetchWithRetry(attempt)));
         yield* TestClock.adjust(19_999);
-        assertEquals(signals[0].aborted, false);
+        expect(signals[0].aborted).toEqual(false);
         yield* TestClock.adjust(1);
-        assertEquals(signals[0].aborted, true);
+        expect(signals[0].aborted).toEqual(true);
         // Three more attempts of 20 s each, plus the longest possible backoff.
         yield* TestClock.adjust(60_000 + 1200 + 2400 + 4800);
 
         const error = yield* Fiber.join(fiber);
-        assertEquals(error instanceof ArcgisTimeoutError, true);
-        assertEquals(signals.length, 4);
+        expect(error instanceof ArcgisTimeoutError).toEqual(true);
+        expect(signals.length).toEqual(4);
       }),
     );
   });
@@ -190,7 +188,7 @@ describe("fetchWithRetry", () => {
 
     await runWithTestClock(fetchWithRetry(attempt, (_error, n) => reported.push(n)));
 
-    assertEquals(reported, [1, 2]);
+    expect(reported).toEqual([1, 2]);
   });
 });
 
@@ -207,7 +205,7 @@ describe("requestPage", () => {
   }
 
   it("returns a page of features", async () => {
-    assertEquals(await answer(async () => Response.json(page([1]))), page([1]));
+    expect(await answer(async () => Response.json(page([1])))).toEqual(page([1]));
   });
 
   it("raises ArcgisHttpError for a failing status", async () => {
@@ -215,8 +213,8 @@ describe("requestPage", () => {
       async () => new Response("down", { status: 503, statusText: "Service Unavailable" }),
     );
 
-    assertEquals(error instanceof ArcgisHttpError, true);
-    assertEquals(describeError(error), {
+    expect(error instanceof ArcgisHttpError).toEqual(true);
+    expect(describeError(error)).toEqual({
       name: "ArcgisHttpError",
       message: "ArcGIS request failed: 503 Service Unavailable",
     });
@@ -230,10 +228,9 @@ describe("requestPage", () => {
       }),
     );
 
-    assertEquals(error instanceof ArcgisServiceError, true);
-    assertEquals((error as ArcgisServiceError).code, 400);
-    assertEquals(
-      (error as Error).message,
+    expect(error instanceof ArcgisServiceError).toEqual(true);
+    expect((error as ArcgisServiceError).code).toEqual(400);
+    expect((error as Error).message).toEqual(
       "ArcGIS returned error 400: Cannot perform query. Invalid field",
     );
   });
@@ -243,19 +240,19 @@ describe("requestPage", () => {
       throw new TypeError("connection reset");
     });
 
-    assertEquals(error instanceof ArcgisNetworkError, true);
-    assertEquals(describeError(error).cause, { name: "TypeError", message: "connection reset" });
+    expect(error instanceof ArcgisNetworkError).toEqual(true);
+    expect(describeError(error).cause).toEqual({ name: "TypeError", message: "connection reset" });
   });
 
   it("raises ArcgisResponseError for a body that is not JSON", async () => {
     const error = await answer(async () => new Response("<html>maintenance</html>"));
 
-    assertEquals(error instanceof ArcgisResponseError, true);
+    expect(error instanceof ArcgisResponseError).toEqual(true);
   });
 
   it("raises ArcgisResponseError for JSON without features", async () => {
     const error = await answer(async () => Response.json({}));
 
-    assertEquals(error instanceof ArcgisResponseError, true);
+    expect(error instanceof ArcgisResponseError).toEqual(true);
   });
 });

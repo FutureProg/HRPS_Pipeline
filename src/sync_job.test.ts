@@ -1,6 +1,5 @@
-import { assertEquals } from "@std/assert";
+import { describe, expect, it } from "vite-plus/test";
 import fc from "fast-check";
-import { describe, it } from "@std/testing/bdd";
 import { Effect } from "effect";
 import { ArcgisHttpError, type ArcgisPage } from "./arcgis_fetch.ts";
 import { describeError } from "./describe_error.ts";
@@ -63,11 +62,11 @@ describe("runScheduledSync", () => {
     const { deps, queries, upserts } = makeDeps({ latest: day("2026-05-30") });
     const result = await runSync(runScheduledSync("cron").pipe(provideSyncDeps(deps)));
 
-    assertEquals(queries.length, 1);
-    assertEquals(upserts.length, 1);
-    assertEquals(result.truncated, false);
-    assertEquals(result.count, 1);
-    assertEquals(result.startDate, day("2026-05-25"));
+    expect(queries.length).toEqual(1);
+    expect(upserts.length).toEqual(1);
+    expect(result.truncated).toEqual(false);
+    expect(result.count).toEqual(1);
+    expect(result.startDate).toEqual(day("2026-05-25"));
   });
 });
 
@@ -108,19 +107,15 @@ describe("bad coordinates", () => {
 
     const result = await runSync(runScheduledSync("cron").pipe(provideSyncDeps(deps)));
 
-    assertEquals(
-      upserts.flat().map((row) => row.globalId),
-      ["good"],
-    );
-    assertEquals(result.count, 1);
-    assertEquals(result.skipped, 2);
+    expect(upserts.flat().map((row) => row.globalId)).toEqual(["good"]);
+    expect(result.count).toEqual(1);
+    expect(result.skipped).toEqual(2);
     const report = logged.find((entry) => entry.event === "sync.records_skipped");
-    assertEquals(report?.level, "error");
-    assertEquals(report?.fields.skipped, 2);
-    assertEquals(
+    expect(report?.level).toEqual("error");
+    expect(report?.fields.skipped).toEqual(2);
+    expect(
       ((report?.fields.records ?? []) as { globalId: string }[]).map((r) => r.globalId),
-      ["empty", "junk"],
-    );
+    ).toEqual(["empty", "junk"]);
   });
 
   it("still fails the run when a record has the wrong shape", async () => {
@@ -131,7 +126,7 @@ describe("bad coordinates", () => {
     } catch {
       failed = true;
     }
-    assertEquals(failed, true);
+    expect(failed).toEqual(true);
   });
 });
 
@@ -151,12 +146,12 @@ describe("typed failures", () => {
 
     const error = await failureOf(deps);
 
-    assertEquals(error instanceof DatabaseError, true);
-    assertEquals((error as DatabaseError).cause, driver);
+    expect(error instanceof DatabaseError).toEqual(true);
+    expect((error as DatabaseError).cause).toEqual(driver);
     // The log shows the driver's error itself, not the wrapper around it.
-    assertEquals(logged.length, 1);
-    assertEquals(logged[0].error, "permission denied");
-    assertEquals(logged[0].errorDetail, JSON.stringify(describeError(driver)));
+    expect(logged.length).toEqual(1);
+    expect(logged[0].error).toEqual("permission denied");
+    expect(logged[0].errorDetail).toEqual(JSON.stringify(describeError(driver)));
   });
 
   it("fails with a DatabaseError when the newest stored date cannot be read", async () => {
@@ -165,7 +160,7 @@ describe("typed failures", () => {
 
     const error = await runSync(Effect.flip(runScheduledSync("cron")).pipe(provideSyncDeps(deps)));
 
-    assertEquals(error instanceof DatabaseError, true);
+    expect(error instanceof DatabaseError).toEqual(true);
   });
 
   it("fails with a FeatureShapeError when a record has the wrong shape", async () => {
@@ -175,15 +170,15 @@ describe("typed failures", () => {
 
     const error = await failureOf(deps);
 
-    assertEquals(error instanceof FeatureShapeError, true);
+    expect(error instanceof FeatureShapeError).toEqual(true);
   });
 
   it("reports the error behind a wrapper", () => {
     const cause = new Error("boom");
-    assertEquals(reportedError(new DatabaseError({ cause })), cause);
-    assertEquals(reportedError(new FeatureShapeError({ cause })), cause);
+    expect(reportedError(new DatabaseError({ cause }))).toEqual(cause);
+    expect(reportedError(new FeatureShapeError({ cause }))).toEqual(cause);
     const arcgis = new ArcgisHttpError({ message: "HTTP 400", status: 400 });
-    assertEquals(reportedError(arcgis), arcgis);
+    expect(reportedError(arcgis)).toEqual(arcgis);
   });
 });
 
@@ -198,16 +193,16 @@ describe("runOverrideSync", () => {
       }).pipe(provideSyncDeps(deps)),
     );
 
-    assertEquals(result.truncated, true);
-    assertEquals(logs.includes("sync.truncated"), true);
+    expect(result.truncated).toEqual(true);
+    expect(logs.includes("sync.truncated")).toEqual(true);
     // Each fully fetched slice was stored before the next began.
-    assertEquals(upserts.length * 4, result.pages);
+    expect(upserts.length * 4).toEqual(result.pages);
     // Oldest slice first, and the first slice starts at the requested date.
-    assertEquals(queries[0].range.startDate, day("2025-01-01"));
+    expect(queries[0].range.startDate).toEqual(day("2025-01-01"));
     // Resuming point is the end of the last stored slice, not the requested end.
-    assertEquals(result.completedThrough! < day("2026-01-01"), true);
+    expect(result.completedThrough! < day("2026-01-01")).toEqual(true);
     // Never more pages than the subrequest budget allows.
-    assertEquals(result.pages <= 44, true);
+    expect(result.pages <= 44).toEqual(true);
   });
 
   it("clamps the start to the backfill floor", async () => {
@@ -218,7 +213,7 @@ describe("runOverrideSync", () => {
         endDate: day("2023-12-05"),
       }).pipe(provideSyncDeps(deps)),
     );
-    assertEquals(queries[0].range.startDate, day("2023-12-01"));
+    expect(queries[0].range.startDate).toEqual(day("2023-12-01"));
   });
 
   it("logs and rethrows when a page fails, keeping earlier slices stored", async () => {
@@ -234,9 +229,9 @@ describe("runOverrideSync", () => {
     } catch (error) {
       thrown = error;
     }
-    assertEquals((thrown as Error).message, "boom");
-    assertEquals(logs.includes("sync.error"), true);
-    assertEquals(upserts.length, 1);
+    expect((thrown as Error).message).toEqual("boom");
+    expect(logs.includes("sync.error")).toEqual(true);
+    expect(upserts.length).toEqual(1);
   });
 });
 
@@ -251,12 +246,12 @@ describe("page budget", () => {
       }).pipe(provideSyncDeps(deps)),
     );
 
-    assertEquals(result.pages, 44);
-    assertEquals(result.truncated, true);
+    expect(result.pages).toEqual(44);
+    expect(result.truncated).toEqual(true);
     // The oversized slice was dropped whole, nothing stored, nothing claimed as complete.
-    assertEquals(upserts.length, 0);
-    assertEquals(result.completedThrough, null);
-    assertEquals(logs.includes("sync.truncated"), true);
+    expect(upserts.length).toEqual(0);
+    expect(result.completedThrough).toEqual(null);
+    expect(logs.includes("sync.truncated")).toEqual(true);
   });
 });
 
@@ -276,10 +271,10 @@ describe("retries and the page budget", () => {
 
     const result = await runSync(runOverrideSync("test", oneSlice).pipe(provideSyncDeps(deps)));
 
-    assertEquals(result.pages, 3);
-    assertEquals(result.truncated, false);
-    assertEquals(upserts.length, 1);
-    assertEquals(logs.filter((event) => event === "arcgis.attempt_failed").length, 2);
+    expect(result.pages).toEqual(3);
+    expect(result.truncated).toEqual(false);
+    expect(upserts.length).toEqual(1);
+    expect(logs.filter((event) => event === "arcgis.attempt_failed").length).toEqual(2);
   });
 
   it("never passes the budget with retries, and stops with truncated true", async () => {
@@ -294,11 +289,11 @@ describe("retries and the page budget", () => {
 
     const result = await runSync(runOverrideSync("test", oneSlice).pipe(provideSyncDeps(deps)));
 
-    assertEquals(attempts, 44);
-    assertEquals(result.pages, 44);
-    assertEquals(result.truncated, true);
-    assertEquals(upserts.length, 0);
-    assertEquals(logs.includes("sync.truncated"), true);
+    expect(attempts).toEqual(44);
+    expect(result.pages).toEqual(44);
+    expect(result.truncated).toEqual(true);
+    expect(upserts.length).toEqual(0);
+    expect(logs.includes("sync.truncated")).toEqual(true);
   });
 
   it("fails with the typed error once the retries are used up", async () => {
@@ -320,11 +315,11 @@ describe("retries and the page budget", () => {
       thrown = error;
     }
 
-    assertEquals(attempts, 4);
-    assertEquals(thrown instanceof ArcgisHttpError, true);
-    assertEquals(logged.length, 1);
-    assertEquals(logged[0].error, "ArcGIS request failed: 503");
-    assertEquals(JSON.parse(logged[0].errorDetail as string).name, "ArcgisHttpError");
+    expect(attempts).toEqual(4);
+    expect(thrown instanceof ArcgisHttpError).toEqual(true);
+    expect(logged.length).toEqual(1);
+    expect(logged[0].error).toEqual("ArcGIS request failed: 503");
+    expect(JSON.parse(logged[0].errorDetail as string).name).toEqual("ArcgisHttpError");
   });
 });
 
