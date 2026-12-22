@@ -60,8 +60,10 @@ expect "newest bot marker wins" "released" \
   "$(mark "[{$bot,\"body\":\"<!-- factory:held-waiting -->\\nhi\"},{$bot,\"body\":\"<!-- factory:released -->\"}]")"
 expect "a marker from someone else is ignored" "held-waiting" \
   "$(mark "[{$bot,\"body\":\"<!-- factory:held-waiting -->\"},{\"user\":{\"login\":\"stranger\"},\"body\":\"<!-- factory:released -->\"}]")"
-expect "a comment without a marker is ignored" "" "$(mark "[{$bot,\"body\":\"just a note\"}]")"
-reject "no comments gives nothing" "held" "$(mark '[]')"
+none=$(mark "[{$bot,\"body\":\"just a note\"}]")
+expect "a comment without a marker is ignored" "none" "${none:-none}"
+none=$(mark '[]')
+expect "no comments gives nothing" "none" "${none:-none}"
 
 if [ "$fails" -gt 0 ]; then echo "$fails failed"; exit 1; fi
 echo "All passed"
