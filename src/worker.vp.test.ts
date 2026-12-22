@@ -1,13 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-// Sentry's wrapper needs workerd; here the handler is exercised directly.
-vi.mock("@sentry/cloudflare", () => ({
-  withSentry: (_options: unknown, handler: unknown) => handler,
-  withMonitor: (_name: string, fn: () => unknown) => fn(),
-  startSpan: (_options: unknown, fn: () => unknown) => fn(),
-  logger: { info() {}, warn() {}, error() {} },
-}));
-
 // The Cloudflare tracer imports `cloudflare:workers`, which only exists in workerd; the real one
 // is covered by the workerd tests.
 vi.mock("@effect/platform-cloudflare", async () => ({
@@ -16,7 +8,6 @@ vi.mock("@effect/platform-cloudflare", async () => ({
 
 const module = await import("./worker.ts");
 type Env = import("./worker.ts").Env;
-// withSentry is mocked to return the handler itself.
 const worker = module.default as unknown as Required<ExportedHandler<Env>>;
 
 const env = (extra: Partial<Env> = {}): Env => ({

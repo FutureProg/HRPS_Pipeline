@@ -1,7 +1,6 @@
-import * as Sentry from "@sentry/cloudflare";
 import { CloudflareTracer } from "@effect/platform-cloudflare";
 import { Effect } from "effect";
-import { CRON_NAME, DAILY_SYNC_SCHEDULE } from "./constants.ts";
+import { DAILY_SYNC_SCHEDULE } from "./constants.ts";
 import { isAuthorized, parseOverrideParams } from "./http_handler_helpers.ts";
 import { describeError } from "./describe_error.ts";
 import { log } from "./log.ts";
@@ -13,8 +12,6 @@ export interface Env {
   HYPERDRIVE: { connectionString: string };
   /** Bearer token for the admin endpoint. Set as a secret after the first deploy. */
   PIPELINE_ADMIN_SECRET?: string;
-  SENTRY_DSN?: string;
-  SENTRY_ENVIRONMENT?: string;
 }
 
 /**
@@ -28,8 +25,8 @@ function runSync(
 ): Promise<SyncResult> {
   return Effect.runPromise(
     program.pipe(
-      // A failure leaves as the error behind it, so the invocation, Sentry and the admin 500 see
-      // the same error (and Postgres reason) as before the sync had typed errors.
+      // A failure leaves as the error behind it, so the invocation and the admin 500 see the
+      // same error (and Postgres reason) as before the sync had typed errors.
       Effect.mapError(reportedError),
       Effect.provide(syncDepsLive(env.HYPERDRIVE.connectionString)),
       Effect.provide(CloudflareTracer.layer),
@@ -68,19 +65,12 @@ async function adminResponse(run: () => Promise<SyncResult>): Promise<Response> 
 
 const handler = {
   // Errors are never swallowed here: a throw fails the invocation, which is what Workers Issues
-  // and Sentry's cron monitor report on.
+  // reports on.
   async scheduled(controller, env) {
     if (controller.cron !== DAILY_SYNC_SCHEDULE) {
       throw new Error(`No job is registered for cron "${controller.cron}"`);
     }
-    await Sentry.withMonitor(
-      CRON_NAME,
-      () =>
-        Sentry.startSpan({ name: CRON_NAME, op: "task" }, () =>
-          runSync(runScheduledSync("cron"), env),
-        ),
-      { schedule: { type: "crontab", value: DAILY_SYNC_SCHEDULE } },
-    );
+    await runSync(runScheduledSync("cron"), env);
   },
 
   async fetch(request, env) {
@@ -111,13 +101,4 @@ const handler = {
   },
 } satisfies ExportedHandler<Env>;
 
-export default Sentry.withSentry(
-  (env: Env) => ({
-    dsn: env.SENTRY_DSN,
-    environment: env.SENTRY_ENVIRONMENT ?? "production",
-    enableLogs: true,
-    // A daily cron plus occasional admin calls, so tracing everything costs nothing extra.
-    tracesSampleRate: 1.0,
-  }),
-  handler,
-);
+export default handler;

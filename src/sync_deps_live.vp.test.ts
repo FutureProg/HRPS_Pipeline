@@ -3,11 +3,7 @@ import { describe, it } from "@std/testing/bdd";
 import { Effect, Fiber } from "effect";
 import { beforeEach, vi } from "vite-plus/test";
 
-// Sentry's wrapper needs workerd, and the database is stood in for by a connection that counts how
-// many times it was closed.
-vi.mock("@sentry/cloudflare", () => ({
-  startSpan: (_options: unknown, fn: () => unknown) => fn(),
-}));
+// The database is stood in for by a connection that counts how many times it was closed.
 const ended = vi.fn(() => Promise.resolve());
 const created = vi.fn();
 vi.mock("./db/client.ts", () => ({

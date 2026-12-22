@@ -18,7 +18,6 @@
   },
   "dependencies": {
     "@effect/platform-cloudflare": "4.2.1",
-    "@sentry/cloudflare": "^10.74.0",
     "drizzle-orm": "rc",
     "effect": "^4.2.1",
     "postgres": "^3",
