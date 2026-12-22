@@ -1,15 +1,13 @@
 import * as Sentry from "@sentry/cloudflare";
 import { CloudflareTracer } from "@effect/platform-cloudflare";
 import { Effect } from "effect";
-import { requestPage } from "./arcgis_fetch.ts";
-import { createDb } from "./db/client.ts";
-import { getLatestDate, upsertRows } from "./db/client.ts";
-import { buildArcgisQueryParams } from "./arcgis_query.ts";
-import { ARCGIS_BASE_URL, CRON_NAME, DAILY_SYNC_SCHEDULE } from "./constants.ts";
+import { CRON_NAME, DAILY_SYNC_SCHEDULE } from "./constants.ts";
 import { isAuthorized, parseOverrideParams } from "./http_handler_helpers.ts";
 import { describeError } from "./describe_error.ts";
 import { log } from "./log.ts";
 import { runOverrideSync, runScheduledSync, type SyncDeps, type SyncResult } from "./sync_job.ts";
+import { reportedError, type SyncError } from "./sync_errors.ts";
+import { syncDepsLive } from "./sync_deps_live.ts";
 
 export interface Env {
   HYPERDRIVE: { connectionString: string };
@@ -19,54 +17,24 @@ export interface Env {
   SENTRY_ENVIRONMENT?: string;
 }
 
-/** Wires the sync to a real database and ArcGIS, then runs `job` and closes the connection. */
-async function withDeps<T>(env: Env, job: (deps: SyncDeps) => Promise<T>): Promise<T> {
-  // Hyperdrive holds the database CA and does the verified TLS hop, so the client itself
-  // connects without TLS.
-  const db = createDb(env.HYPERDRIVE.connectionString, {
-    ssl: false,
-    max: 5,
-    fetchTypes: false,
-  });
-  try {
-    return await job({
-      fetchPage: (range, offset, signal) => {
-        const params = buildArcgisQueryParams(range.startDate, range.endDate, offset);
-        const url = `${ARCGIS_BASE_URL}?${new URLSearchParams(params).toString()}`;
-        return Sentry.startSpan(
-          {
-            name: "GET Crime_Map features",
-            op: "http.client",
-            attributes: { "arcgis.offset": offset },
-          },
-          () => requestPage(url, signal),
-        );
-      },
-      upsert: (rows, runStart) =>
-        Sentry.startSpan(
-          {
-            name: "upsert crime rows",
-            op: "db.query",
-            attributes: { "db.row_count": rows.length },
-          },
-          () => upsertRows(db, rows, runStart),
-        ),
-      getLatestDate: () => getLatestDate(db),
-      log,
-      now: () => new Date(),
-    });
-  } finally {
-    await db.$client.end();
-  }
-}
-
 /**
- * Runs a sync with its Effect spans recorded in Cloudflare's trace for this invocation. The layer
- * is provided per run, never held in a module-level runtime: a Cloudflare span belongs to the
- * invocation that created it.
+ * Runs a sync with the real dependencies, its Effect spans recorded in Cloudflare's trace for this
+ * invocation. Both layers are built per run, never held in a module-level runtime: the database
+ * connection and a Cloudflare span each belong to the invocation that created them.
  */
-function runSync(program: Effect.Effect<SyncResult, unknown>): Promise<SyncResult> {
-  return Effect.runPromise(Effect.provide(program, CloudflareTracer.layer));
+function runSync(
+  program: Effect.Effect<SyncResult, SyncError, SyncDeps>,
+  env: Env,
+): Promise<SyncResult> {
+  return Effect.runPromise(
+    program.pipe(
+      // A failure leaves as the error behind it, so the invocation, Sentry and the admin 500 see
+      // the same error (and Postgres reason) as before the sync had typed errors.
+      Effect.mapError(reportedError),
+      Effect.provide(syncDepsLive(env.HYPERDRIVE.connectionString)),
+      Effect.provide(CloudflareTracer.layer),
+    ),
+  );
 }
 
 const dateOnly = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
@@ -109,7 +77,7 @@ const handler = {
       CRON_NAME,
       () =>
         Sentry.startSpan({ name: CRON_NAME, op: "task" }, () =>
-          withDeps(env, (deps) => runSync(runScheduledSync("cron", deps))),
+          runSync(runScheduledSync("cron"), env),
         ),
       { schedule: { type: "crontab", value: DAILY_SYNC_SCHEDULE } },
     );
@@ -131,9 +99,7 @@ const handler = {
 
     const override = parseOverrideParams(url);
     if (!override) {
-      return await adminResponse(() =>
-        withDeps(env, (deps) => runSync(runScheduledSync("http:default", deps))),
-      );
+      return await adminResponse(() => runSync(runScheduledSync("http:default"), env));
     }
 
     if (Number.isNaN(override.startDate.getTime()) || Number.isNaN(override.endDate.getTime())) {
@@ -141,9 +107,7 @@ const handler = {
         status: 400,
       });
     }
-    return await adminResponse(() =>
-      withDeps(env, (deps) => runSync(runOverrideSync("http:override", override, deps))),
-    );
+    return await adminResponse(() => runSync(runOverrideSync("http:override", override), env));
   },
 } satisfies ExportedHandler<Env>;
 
