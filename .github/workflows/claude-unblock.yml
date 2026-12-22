@@ -8,7 +8,7 @@
 # It runs when an issue closes, when a build finishes (so the next held issue goes),
 # once a day (in case a close event never fired, for example a merge by automation),
 # and by hand. GitHub doesn't start workflows from events made with the default
-# GITHUB_TOKEN, so the label is added with the Claude GitHub App's token instead
+# GITHUB_TOKEN, so the label is swapped with the Claude GitHub App's token instead
 # (claude-build.yml accepts that one sender, on Nick's own issues).
 # One issue is released per run, and only when no build is running, because GitHub
 # drops all but one waiting run of the build workflow.
@@ -65,35 +65,41 @@ jobs:
             fi
           done
 
-      # The Claude action gives out the Claude GitHub App's token as an output. This
-      # one-turn Haiku run is only a way to get it, and only runs when there is an
-      # issue to release.
-      - name: Get the Claude app token
+      # Takes the label off and puts it back, which starts the build. It has to be done
+      # by the Claude action itself: its Claude GitHub App token is the one that makes
+      # GitHub start the build workflow (the default Actions token wouldn't), and the
+      # action revokes that token when it finishes, so no later step can use it.
+      # The prompt is fixed apart from the issue number, and only `gh issue edit` is allowed.
+      - name: Re-add the label as the Claude app
         id: app
         if: steps.pick.outputs.issue != ''
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          prompt: Reply with the single word OK. Don't use any tools.
+          prompt: |
+            Run these two commands, in this order, and then reply "done". Do nothing else.
+            1. gh issue edit ${{ steps.pick.outputs.issue }} --repo ${{ github.repository }} --remove-label ready-for-agent
+            2. gh issue edit ${{ steps.pick.outputs.issue }} --repo ${{ github.repository }} --add-label ready-for-agent
           claude_args: |
             --model haiku
-            --max-turns 1
+            --max-turns 6
+            --allowedTools "Bash(gh issue edit:*)"
 
-      - name: Start the build
+      - name: Leave a note on the issue
         if: steps.pick.outputs.issue != ''
         env:
+          GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           ISSUE: ${{ steps.pick.outputs.issue }}
-          APP_TOKEN: ${{ steps.app.outputs.github_token }}
-          ACTIONS_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$APP_TOKEN" ]; then
-            echo "::error::No Claude app token, so #$ISSUE can't be started. Re-add the ready-for-agent label by hand."
-            exit 1
-          fi
-          # Taking the label off and putting it back is what starts the build.
-          GH_TOKEN="$APP_TOKEN" gh issue edit "$ISSUE" --repo "$REPO" --remove-label ready-for-agent
-          GH_TOKEN="$APP_TOKEN" gh issue edit "$ISSUE" --repo "$REPO" --add-label ready-for-agent
+          labels=$(gh issue view "$ISSUE" --repo "$REPO" --json labels --jq '[.labels[].name] | join(",")')
+          case ",$labels," in
+            *,ready-for-agent,*) ;;
+            *)
+              echo "::error::The ready-for-agent label is missing from #$ISSUE after the swap. Add it back by hand."
+              exit 1
+              ;;
+          esac
           # Posted with the Actions token, so it counts as this workflow's own note.
-          GH_TOKEN="$ACTIONS_TOKEN" gh issue comment "$ISSUE" --repo "$REPO" \
+          gh issue comment "$ISSUE" --repo "$REPO" \
             --body $'<!-- factory:released -->\nAll blockers are done, so I\'ve started the build.'
