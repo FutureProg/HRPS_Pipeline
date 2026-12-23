@@ -10,6 +10,21 @@ export type FakeRecord = Record<string, unknown> & {
   OBJECTID?: number;
 };
 
+/** A valid record, with sensible defaults. `date` is in milliseconds; `extra` overrides fields. */
+export function fakeRecord(id: string, date: number, extra: Partial<FakeRecord> = {}): FakeRecord {
+  return {
+    GlobalID: id,
+    DATE: date,
+    DESCRIPTION: "MVC - PI",
+    CASE_NO: null,
+    LOCATION: "MAIN ST",
+    CITY: "BURLINGTON",
+    Latitude: "43.5",
+    Longitude: "-79.8",
+    ...extra,
+  };
+}
+
 export interface FakeArcgisOptions {
   /** The most records the server returns per request, whatever the client asks for. */
   serverMaxRecords?: number;

@@ -1,6 +1,5 @@
+import { MS_PER_DAY } from "./constants.ts";
 import type { DateRange } from "./date_range.ts";
-
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /**
  * Splits a date range into consecutive slices of at most `sliceDays` days, oldest first.

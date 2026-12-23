@@ -9,22 +9,13 @@ import type { HrpsRow } from "./map_feature.ts";
 import { provideSyncDeps } from "./testing/provide_sync_deps.ts";
 import { runOverrideSync, runScheduledSync, type SyncDepsShape } from "./sync_job.ts";
 import { runWithTestClock as runSync } from "./testing/run_with_test_clock.ts";
-import { createFakeArcgis, type FakeRecord } from "./testing/fake_arcgis.ts";
+import { createFakeArcgis, fakeRecord, type FakeRecord } from "./testing/fake_arcgis.ts";
+import { fakeDeps } from "./testing/fake_deps.ts";
+import { MS_PER_DAY } from "./constants.ts";
 
 const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
 
-function attributes(id: string) {
-  return {
-    CASE_NO: null,
-    DATE: day("2026-01-01").getTime(),
-    DESCRIPTION: "MVC - PI",
-    LOCATION: null,
-    CITY: null,
-    Latitude: "43.5",
-    Longitude: "-79.8",
-    GlobalID: id,
-  };
-}
+const attributes = (id: string) => fakeRecord(id, day("2026-01-01").getTime());
 
 function makeDeps(opts: { pagesPerSlice?: number; latest?: Date | null; failOnCall?: number }) {
   const queries: { range: DateRange; offset: number }[] = [];
@@ -32,7 +23,7 @@ function makeDeps(opts: { pagesPerSlice?: number; latest?: Date | null; failOnCa
   const logs: string[] = [];
   const pagesPerSlice = opts.pagesPerSlice ?? 1;
   let fetches = 0;
-  const deps: SyncDepsShape = {
+  const deps = fakeDeps({
     fetchPage: (range, offset): Promise<ArcgisPage> => {
       fetches += 1;
       if (opts.failOnCall === fetches) return Promise.reject(new Error("boom"));
@@ -52,8 +43,7 @@ function makeDeps(opts: { pagesPerSlice?: number; latest?: Date | null; failOnCa
     log: (event) => {
       logs.push(event);
     },
-    now: () => day("2026-06-01"),
-  };
+  });
   return { deps, queries, upserts, logs };
 }
 
@@ -279,7 +269,6 @@ describe("retries", () => {
   });
 });
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const BASE = Date.parse("2024-06-01T00:00:00.000Z");
 
 // Written out here on purpose: the test must not borrow the list from the code it checks.
@@ -312,31 +301,27 @@ const recordsArb = (maxRecords: number, spanDays: number, minRecords = 0) =>
       { minLength: minRecords, maxLength: maxRecords },
     )
     .map((items): FakeRecord[] =>
-      items.map((item, index) => ({
-        OBJECTID: index + 1,
-        GlobalID: `id-${index}`,
-        DATE: BASE + item.day * MS_PER_DAY + item.msIntoDay,
-        DESCRIPTION: (item.padded ? " " : "") + item.description,
-        CASE_NO: null,
-        LOCATION: null,
-        CITY: null,
-        Latitude: "43.5",
-        Longitude: "-79.8",
-      })),
+      items.map((item, index) =>
+        fakeRecord(`id-${index}`, BASE + item.day * MS_PER_DAY + item.msIntoDay, {
+          OBJECTID: index + 1,
+          DESCRIPTION: (item.padded ? " " : "") + item.description,
+          LOCATION: null,
+          CITY: null,
+        }),
+      ),
     );
 
 function memorySink() {
   const upserts: HrpsRow[][] = [];
-  const deps = (fetchPage: SyncDepsShape["fetchPage"]): SyncDepsShape => ({
-    fetchPage,
-    upsert: (rows) => {
-      upserts.push(rows);
-      return Promise.resolve();
-    },
-    getLatestDate: () => Promise.resolve(null),
-    log: () => {},
-    now: () => new Date(BASE + 400 * MS_PER_DAY),
-  });
+  const deps = (fetchPage: SyncDepsShape["fetchPage"]): SyncDepsShape =>
+    fakeDeps({
+      fetchPage,
+      upsert: (rows) => {
+        upserts.push(rows);
+        return Promise.resolve();
+      },
+      now: () => new Date(BASE + 400 * MS_PER_DAY),
+    });
   return { upserts, deps };
 }
 

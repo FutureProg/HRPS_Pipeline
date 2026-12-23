@@ -1,6 +1,5 @@
+import { MS_PER_DAY } from "./constants.ts";
 import { clampStartToFloor, type DateRange } from "./date_range.ts";
-
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 function subtractDays(date: Date, days: number): Date {
   return new Date(date.getTime() - days * MS_PER_DAY);

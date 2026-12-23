@@ -1,4 +1,5 @@
 import { Data, Effect, Schedule } from "effect";
+import { describeError } from "./describe_error.ts";
 
 export interface ArcgisPage {
   features: { attributes: Record<string, unknown> }[];
@@ -61,12 +62,13 @@ export function isTransient(error: unknown): error is ArcgisError {
   return false;
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 /** A single ArcGIS request (one subrequest), with every failure turned into a typed error. */
 export async function requestPage(url: string, signal: AbortSignal): Promise<ArcgisPage> {
   const networkError = (cause: unknown) =>
-    new ArcgisNetworkError({ message: `ArcGIS request failed: ${messageOf(cause)}`, cause });
+    new ArcgisNetworkError({
+      message: `ArcGIS request failed: ${describeError(cause).message}`,
+      cause,
+    });
 
   let response: Response;
   try {
