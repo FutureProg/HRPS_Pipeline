@@ -20,8 +20,10 @@ How an issue becomes a merged PR here. It is a copy of the dashboard repo's fact
   always land in Deep review, so they never auto-merge. The Claude GitHub App has no permission to
   push under `.github/workflows/`, so for a workflow change Claude puts the exact change in the PR
   description and Nick applies it.
-- **Safety:** builds run only for issues Nick wrote and labelled, and push only to their own
-  branch. Review and fix skip forks. Actions and plugins are pinned to commits, and shared
+- **Safety:** builds run only for issues Nick labelled, whoever wrote them, and push only to
+  their own branch. If someone else edits the title or text after the label, the build stops
+  until Nick removes and re-adds it. Claude builds from a saved copy of the approved issue and
+  reads only comments by Nick and the factory's bots. Review and fix skip forks. Actions and plugins are pinned to commits, and shared
   workflows from `FutureProg/software-factory` to a released version; Dependabot proposes
   updates.
 - **Fixes:** on Claude's own PRs, "Needs changes" starts up to 2 fix rounds, then
