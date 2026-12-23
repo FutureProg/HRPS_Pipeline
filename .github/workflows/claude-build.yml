@@ -12,11 +12,6 @@ on:
   issues:
     types: [labeled]
 
-# One build at a time, so builds don't eat the subscription's limits all at once.
-concurrency:
-  group: claude-build
-  cancel-in-progress: false
-
 jobs:
   # Decides whether the issue can be built yet. Only the checks that decide who may
   # start a build live here, and the build job needs this one to pass.
@@ -78,6 +73,13 @@ jobs:
   build:
     needs: gate
     if: needs.gate.outputs.go == 'true'
+    # One build at a time, so builds don't eat the subscription's limits all at once.
+    # This is on the job, not the workflow: GitHub keeps only one waiting run per group
+    # and cancels the rest, which dropped a whole issue's gate (and its "waiting" note)
+    # when three issues were labelled at once.
+    concurrency:
+      group: claude-build
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
