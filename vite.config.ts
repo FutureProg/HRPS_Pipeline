@@ -1,20 +1,9 @@
-import { join } from "node:path";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite-plus";
-
-const shim = (name: string) => join(import.meta.dirname, "test-shims", name);
 
 export default defineConfig({
   // The Cloudflare plugin boots workerd, which unit tests do not need.
   plugins: process.env.VITEST ? [] : [cloudflare()],
-  resolve: {
-    // Most tests were written for Deno's test runner (`@std/testing/bdd`, `@std/assert`). These
-    // shims map the few helpers they use onto Vitest, so those files run unchanged.
-    alias: {
-      "@std/testing/bdd": shim("bdd.ts"),
-      "@std/assert": shim("assert.ts"),
-    },
-  },
   staged: {
     "*": "vp check --fix",
   },

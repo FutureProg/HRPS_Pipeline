@@ -43,8 +43,10 @@ flowchart TD
    than silently getting written.
 3. **Upsert** — `upsertRows` (`src/db/client.ts`) writes rows to Postgres via
    Drizzle ORM, upserting on the ArcGIS `GlobalID` (a unique constraint on
-   `hrps_data`). Every column except `globalId` is refreshed on conflict, so a
-   re-synced record fully overwrites the previous one.
+   `hrps_data`). On conflict the row is only written
+   when at least one data column changed and the run started no earlier than the
+   one that last wrote it, so re-syncing an unchanged record is a no-op and a
+   slow, older run can't overwrite newer data.
 
 ### Sync window logic
 
@@ -126,8 +128,7 @@ pnpm exec cf deploy                    # needs HYPERDRIVE_ID; Workers Builds nor
 
 Unit tests (`src/**/*.test.ts`) cover the pure logic — sync window computation, date slicing,
 ArcGIS query building, feature-to-row mapping, admin auth and override parsing, and the sliced sync
-with its page budget — without touching a real database or network. Tests written for Deno's runner
-import `@std/testing/bdd` and `@std/assert`, which `test-shims/` maps onto Vitest.
+with its page budget — without touching a real database or network.
 
 `src/db/client.integration.test.ts` runs the upsert against a real Postgres (Testcontainers, or
 `TEST_DATABASE_URL`) and is excluded from the default test run since it needs a database.

@@ -1,5 +1,4 @@
-import { assertEquals } from "@std/assert";
-import { describe, it } from "@std/testing/bdd";
+import { describe, expect, it } from "vite-plus/test";
 import { clampStartToFloor } from "./date_range.ts";
 
 describe("clampStartToFloor", () => {
@@ -10,7 +9,7 @@ describe("clampStartToFloor", () => {
     };
     const floor = new Date("2023-12-01T00:00:00Z");
 
-    assertEquals(clampStartToFloor(range, floor), range);
+    expect(clampStartToFloor(range, floor)).toEqual(range);
   });
 
   it("clamps startDate up to the floor when it's earlier than the floor", () => {
@@ -20,7 +19,7 @@ describe("clampStartToFloor", () => {
     };
     const floor = new Date("2023-12-01T00:00:00Z");
 
-    assertEquals(clampStartToFloor(range, floor), {
+    expect(clampStartToFloor(range, floor)).toEqual({
       startDate: floor,
       endDate: range.endDate,
     });

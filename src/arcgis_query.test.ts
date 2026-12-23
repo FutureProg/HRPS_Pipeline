@@ -1,5 +1,4 @@
-import { assertEquals } from "@std/assert";
-import { describe, it } from "@std/testing/bdd";
+import { describe, expect, it } from "vite-plus/test";
 import { buildArcgisQueryParams } from "./arcgis_query.ts";
 
 describe("buildArcgisQueryParams", () => {
@@ -9,10 +8,9 @@ describe("buildArcgisQueryParams", () => {
 
     const params = buildArcgisQueryParams(startDate, endDate, 0);
 
-    assertEquals(
+    expect(
       params.where.startsWith("((date between timestamp '2026-09-05' and timestamp '2026-09-12')"),
-      true,
-    );
+    ).toEqual(true);
   });
 
   it("sets the pagination offset and fixed query options", () => {
@@ -21,14 +19,14 @@ describe("buildArcgisQueryParams", () => {
 
     const params = buildArcgisQueryParams(startDate, endDate, 200);
 
-    assertEquals(params.f, "json");
-    assertEquals(params.cacheHint, "true");
-    assertEquals(params.resultOffset, "200");
-    assertEquals(params.resultRecordCount, "100");
-    assertEquals(params.orderByFields, "DATE DESC, OBJECTID ASC");
-    assertEquals(params.outFields, "*");
-    assertEquals(params.returnGeometry, "false");
-    assertEquals(params.spatialRel, "esriSpatialRelIntersects");
+    expect(params.f).toEqual("json");
+    expect(params.cacheHint).toEqual("true");
+    expect(params.resultOffset).toEqual("200");
+    expect(params.resultRecordCount).toEqual("100");
+    expect(params.orderByFields).toEqual("DATE DESC, OBJECTID ASC");
+    expect(params.outFields).toEqual("*");
+    expect(params.returnGeometry).toEqual("false");
+    expect(params.spatialRel).toEqual("esriSpatialRelIntersects");
   });
 
   it("also matches known traffic incident descriptions, raw and trimmed", () => {
@@ -37,8 +35,7 @@ describe("buildArcgisQueryParams", () => {
 
     const params = buildArcgisQueryParams(startDate, endDate, 0);
 
-    assertEquals(
-      params.where,
+    expect(params.where).toEqual(
       "((date between timestamp '2026-09-05' and timestamp '2026-09-12') and " +
         "(description in (" +
         "' MVC - PI', ' THEFT OF BICYCLE', ' ROADSIDE TEST', ' MVC - HIT & RUN', " +

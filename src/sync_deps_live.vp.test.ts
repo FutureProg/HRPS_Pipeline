@@ -1,7 +1,5 @@
-import { assertEquals } from "@std/assert";
-import { describe, it } from "@std/testing/bdd";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { Effect, Fiber } from "effect";
-import { beforeEach, vi } from "vite-plus/test";
 
 // The database is stood in for by a connection that counts how many times it was closed.
 const ended = vi.fn(() => Promise.resolve());
@@ -31,7 +29,7 @@ describe("syncDepsLive", () => {
   it("opens the connection when a run starts, not when the layer is made", async () => {
     syncDepsLive("postgres://example");
 
-    assertEquals(created.mock.calls.length, 0);
+    expect(created.mock.calls.length).toEqual(0);
   });
 
   it("opens one connection per run and closes it when the run finishes", async () => {
@@ -40,8 +38,8 @@ describe("syncDepsLive", () => {
     await Effect.runPromise(Effect.provide(useDeps, layer));
     await Effect.runPromise(Effect.provide(useDeps, layer));
 
-    assertEquals(created.mock.calls.length, 2);
-    assertEquals(ended.mock.calls.length, 2);
+    expect(created.mock.calls.length).toEqual(2);
+    expect(ended.mock.calls.length).toEqual(2);
   });
 
   it("closes the connection when the run fails", async () => {
@@ -49,7 +47,7 @@ describe("syncDepsLive", () => {
 
     await Effect.runPromise(Effect.flip(Effect.provide(failing, syncDepsLive("postgres://x"))));
 
-    assertEquals(ended.mock.calls.length, 1);
+    expect(ended.mock.calls.length).toEqual(1);
   });
 
   it("closes the connection when the run is interrupted", async () => {
@@ -65,13 +63,13 @@ describe("syncDepsLive", () => {
       }),
     );
 
-    assertEquals(ended.mock.calls.length, 1);
+    expect(ended.mock.calls.length).toEqual(1);
   });
 
   it("connects without TLS, through Hyperdrive, with a small pool", async () => {
     await Effect.runPromise(Effect.provide(useDeps, syncDepsLive("postgres://example")));
 
-    assertEquals(created.mock.calls[0], [
+    expect(created.mock.calls[0]).toEqual([
       "postgres://example",
       { ssl: false, max: 5, fetchTypes: false },
     ]);

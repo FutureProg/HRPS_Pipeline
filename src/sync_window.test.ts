@@ -1,5 +1,4 @@
-import { assertEquals } from "@std/assert";
-import { describe, it } from "@std/testing/bdd";
+import { describe, expect, it } from "vite-plus/test";
 import fc from "fast-check";
 import { computeSyncWindow } from "./sync_window.ts";
 
@@ -18,7 +17,7 @@ describe("computeSyncWindow", () => {
 
     const window = computeSyncWindow(null, today, 7, backfillFloor);
 
-    assertEquals(window, {
+    expect(window).toEqual({
       startDate: new Date("2026-09-05T00:00:00Z"),
       endDate: today,
     });
@@ -31,7 +30,7 @@ describe("computeSyncWindow", () => {
 
     const window = computeSyncWindow(latestDate, today, 7, backfillFloor);
 
-    assertEquals(window, {
+    expect(window).toEqual({
       startDate: latestDate,
       endDate: today,
     });
@@ -44,7 +43,7 @@ describe("computeSyncWindow", () => {
 
     const window = computeSyncWindow(latestDate, today, 7, backfillFloor);
 
-    assertEquals(window, {
+    expect(window).toEqual({
       startDate: new Date("2025-09-13T00:00:00Z"), // today - 365 + 1 days
       endDate: today,
     });
@@ -59,7 +58,7 @@ describe("computeSyncWindow", () => {
 
     const window = computeSyncWindow(latestDate, today, 7, backfillFloor);
 
-    assertEquals(window, {
+    expect(window).toEqual({
       startDate: backfillFloor,
       endDate: today,
     });
@@ -73,7 +72,7 @@ describe("computeSyncWindow", () => {
 
     const window = computeSyncWindow(null, today, 7, backfillFloor);
 
-    assertEquals(window, {
+    expect(window).toEqual({
       startDate: backfillFloor,
       endDate: today,
     });
@@ -86,7 +85,7 @@ describe("computeSyncWindow", () => {
 
     const window = computeSyncWindow(latestDate, today, 7, backfillFloor);
 
-    assertEquals(window, {
+    expect(window).toEqual({
       startDate: new Date("2026-09-05T00:00:00Z"),
       endDate: today,
     });

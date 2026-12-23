@@ -1,5 +1,4 @@
-import { assertEquals } from "@std/assert";
-import { describe, it } from "@std/testing/bdd";
+import { describe, expect, it } from "vite-plus/test";
 import { describeError } from "./describe_error.ts";
 
 describe("describeError", () => {
@@ -10,7 +9,7 @@ describe("describeError", () => {
     });
     const wrapped = new Error("Failed query: insert into ...", { cause: pgError });
 
-    assertEquals(describeError(wrapped), {
+    expect(describeError(wrapped)).toEqual({
       name: "Error",
       message: "Failed query: insert into ...",
       cause: {
@@ -22,6 +21,6 @@ describe("describeError", () => {
   });
 
   it("handles things that are not errors", () => {
-    assertEquals(describeError("boom"), { name: "NonError", message: "boom" });
+    expect(describeError("boom")).toEqual({ name: "NonError", message: "boom" });
   });
 });

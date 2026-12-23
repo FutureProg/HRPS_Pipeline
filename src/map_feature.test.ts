@@ -1,5 +1,4 @@
-import { assertEquals, assertThrows } from "@std/assert";
-import { describe, it } from "@std/testing/bdd";
+import { describe, expect, it } from "vite-plus/test";
 import fc from "fast-check";
 import { ValiError } from "valibot";
 import { InvalidCoordinatesError, mapFeatureToRow } from "./map_feature.ts";
@@ -18,7 +17,7 @@ describe("mapFeatureToRow", () => {
       GlobalID: "bb8e0cb6-6b9a-4666-b97a-50ffb1353f68",
     });
 
-    assertEquals(row, {
+    expect(row).toEqual({
       caseNo: "202500324793",
       date: new Date(1760114700000),
       description: "MVC - HIT & RUN",
@@ -43,27 +42,25 @@ describe("mapFeatureToRow", () => {
       GlobalID: "another-global-id",
     });
 
-    assertEquals(row.caseNo, null);
-    assertEquals(row.location, null);
-    assertEquals(row.city, null);
+    expect(row.caseNo).toEqual(null);
+    expect(row.location).toEqual(null);
+    expect(row.city).toEqual(null);
   });
 
   it("throws a ValiError when a required ArcGIS field is missing or the wrong shape", () => {
-    assertThrows(
-      () =>
-        mapFeatureToRow({
-          OBJECTID: 3,
-          CASE_NO: "202500000000",
-          DATE: 1760114700000,
-          // DESCRIPTION missing entirely
-          LOCATION: "MAIN ST",
-          CITY: "BURLINGTON",
-          Latitude: "43.4",
-          Longitude: "-79.8",
-          GlobalID: "yet-another-global-id",
-        }),
-      ValiError,
-    );
+    expect(() =>
+      mapFeatureToRow({
+        OBJECTID: 3,
+        CASE_NO: "202500000000",
+        DATE: 1760114700000,
+        // DESCRIPTION missing entirely
+        LOCATION: "MAIN ST",
+        CITY: "BURLINGTON",
+        Latitude: "43.4",
+        Longitude: "-79.8",
+        GlobalID: "yet-another-global-id",
+      }),
+    ).toThrow(ValiError);
   });
 });
 
@@ -86,8 +83,8 @@ describe("mapFeatureToRow (bad coordinates)", () => {
       } catch (caught) {
         error = caught;
       }
-      assertEquals(error instanceof InvalidCoordinatesError, true);
-      assertEquals((error as InvalidCoordinatesError).globalId, "abc");
+      expect(error instanceof InvalidCoordinatesError).toEqual(true);
+      expect((error as InvalidCoordinatesError).globalId).toEqual("abc");
     }
   });
 });
