@@ -3,7 +3,7 @@
 # The steps live in FutureProg/software-factory (a reusable workflow). This file keeps the
 # triggers, the permissions and the secret. See that repo for how the release works.
 #
-# TEST: this calls the factory's test branch to find out whether claude-code-action runs
+# TEST: this calls the factory main to find out whether claude-code-action runs
 # inside a reusable workflow that another repo calls.
 name: Claude unblock
 on:
@@ -32,9 +32,9 @@ jobs:
       issues: write
       actions: read
       id-token: write
-    uses: FutureProg/software-factory/.github/workflows/claude-unblock.yml@feature/unblock-reusable-test
+    uses: FutureProg/software-factory/.github/workflows/claude-unblock.yml@main
     with:
-      factory_ref: feature/unblock-reusable-test
+      factory_ref: main
       smoke_test: ${{ inputs.smoke_test || false }}
     secrets:
       claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
