@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import fc from "fast-check";
+import { MS_PER_DAY } from "./constants.ts";
 import { sliceRange } from "./slices.ts";
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const dateArb = fc.date({
   min: new Date("2023-01-01T00:00:00Z"),
   max: new Date("2028-01-01T00:00:00Z"),

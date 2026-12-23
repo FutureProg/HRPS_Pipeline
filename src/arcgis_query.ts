@@ -1,3 +1,5 @@
+import { isoDate } from "./date_range.ts";
+
 const TRAFFIC_DESCRIPTIONS = [
   " MVC - PI",
   " THEFT OF BICYCLE",
@@ -8,10 +10,6 @@ const TRAFFIC_DESCRIPTIONS = [
   " IMPAIRED DRIVING",
 ];
 
-function formatDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
 // HRPS's DESCRIPTION values are inconsistently padded with a leading space
 // depending on the export/query path, so both variants are matched.
 function buildDescriptionInList(): string {
@@ -20,7 +18,7 @@ function buildDescriptionInList(): string {
 }
 
 function buildWhereClause(startDate: Date, endDate: Date): string {
-  return `((date between timestamp '${formatDate(startDate)}' and timestamp '${formatDate(
+  return `((date between timestamp '${isoDate(startDate)}' and timestamp '${isoDate(
     endDate,
   )}') and (description in (${buildDescriptionInList()}) or description like '%MVC%'))`;
 }

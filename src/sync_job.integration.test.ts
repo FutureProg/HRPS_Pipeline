@@ -7,7 +7,8 @@ import type { DateRange } from "./date_range.ts";
 import { provideSyncDeps } from "./testing/provide_sync_deps.ts";
 import { runOverrideSync, runScheduledSync, type SyncDepsShape } from "./sync_job.ts";
 import { runWithTestClock as runSync } from "./testing/run_with_test_clock.ts";
-import { createFakeArcgis, type FakeRecord } from "./testing/fake_arcgis.ts";
+import { createFakeArcgis, fakeRecord, type FakeRecord } from "./testing/fake_arcgis.ts";
+import { fakeDeps } from "./testing/fake_deps.ts";
 import { startTestDatabase, type TestDatabase } from "./testing/test_database.ts";
 
 // End-to-end scenarios: the real sync, the real SQL on a real Postgres, and the fake ArcGIS.
@@ -16,19 +17,8 @@ import { startTestDatabase, type TestDatabase } from "./testing/test_database.ts
 const at = (iso: string) => new Date(iso);
 const noon = (day: string) => Date.parse(`${day}T12:00:00Z`);
 
-function record(id: string, day: string, extra: Partial<FakeRecord> = {}): FakeRecord {
-  return {
-    GlobalID: id,
-    DATE: noon(day),
-    DESCRIPTION: "MVC - PI",
-    CASE_NO: null,
-    LOCATION: "MAIN ST",
-    CITY: "BURLINGTON",
-    Latitude: "43.5",
-    Longitude: "-79.8",
-    ...extra,
-  };
-}
+const record = (id: string, day: string, extra: Partial<FakeRecord> = {}) =>
+  fakeRecord(id, noon(day), extra);
 
 describe("sync_job (end to end)", () => {
   let testDb: TestDatabase;
@@ -47,13 +37,12 @@ describe("sync_job (end to end)", () => {
   function depsFor(
     fetchPage: (range: DateRange, offset: number) => Promise<ArcgisPage>,
   ): SyncDepsShape {
-    return {
+    return fakeDeps({
       fetchPage,
       upsert: (rows, runStart) => upsertRows(testDb.db, rows, runStart),
       getLatestDate: () => getLatestDate(testDb.db),
-      log: () => {},
       now: () => now,
-    };
+    });
   }
 
   const stored = async () =>

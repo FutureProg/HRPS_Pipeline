@@ -6,13 +6,10 @@ import { FeatureShapeError, fromDatabase, reportedError, type SyncError } from "
 import { InvalidCoordinatesError, mapFeatureToRow, type HrpsRow } from "./map_feature.ts";
 import { sliceRange } from "./slices.ts";
 import { computeSyncWindow } from "./sync_window.ts";
-import { clampStartToFloor } from "./date_range.ts";
+import { clampStartToFloor, isoDate } from "./date_range.ts";
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-import { BACKFILL_FLOOR, DEFAULT_LOOKBACK_DAYS, SLICE_DAYS } from "./constants.ts";
-
-export type LogLevel = "info" | "warn" | "error";
-export type Logger = (event: string, fields?: Record<string, unknown>, level?: LogLevel) => void;
+import { BACKFILL_FLOOR, DEFAULT_LOOKBACK_DAYS, MS_PER_DAY, SLICE_DAYS } from "./constants.ts";
+import type { Logger } from "./log.ts";
 
 export interface SyncDepsShape {
   /** Makes one attempt at one ArcGIS page (one subrequest). `signal` aborts on timeout. */
@@ -102,8 +99,8 @@ export function runSlicedSync(
         const attributes = yield* fetchAllFeatures((offset) => fetchPage(slice, offset)).pipe(
           Effect.withSpan("hrps.fetch", {
             attributes: {
-              "slice.start": slice.startDate.toISOString().slice(0, 10),
-              "slice.end": slice.endDate.toISOString().slice(0, 10),
+              "slice.start": isoDate(slice.startDate),
+              "slice.end": isoDate(slice.endDate),
             },
           }),
         );

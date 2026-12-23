@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import fc from "fast-check";
+import { MS_PER_DAY } from "./constants.ts";
 import { computeSyncWindow } from "./sync_window.ts";
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const FLOOR = new Date("2023-12-01T00:00:00.000Z");
 const dateArb = fc.date({
   min: new Date("2023-01-01T00:00:00Z"),

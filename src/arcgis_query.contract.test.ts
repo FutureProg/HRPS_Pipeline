@@ -2,7 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { Effect } from "effect";
 import { fetchAllFeatures, type ArcgisPage } from "./arcgis_fetch.ts";
 import { buildArcgisQueryParams } from "./arcgis_query.ts";
-import { ARCGIS_BASE_URL } from "./constants.ts";
+import { ARCGIS_BASE_URL, MS_PER_DAY } from "./constants.ts";
+import { isoDate } from "./date_range.ts";
 import { mapFeatureToRow } from "./map_feature.ts";
 
 // Checks our assumptions about the real HRPS ArcGIS service. Read-only, public data, no secrets.
@@ -10,8 +11,8 @@ import { mapFeatureToRow } from "./map_feature.ts";
 // never as a required check: a failure means the service changed, or the network was down.
 
 const LAYER_URL = ARCGIS_BASE_URL.replace(/\/query$/, "");
-const DAY = 24 * 60 * 60 * 1000;
-const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const DAY = MS_PER_DAY;
+const isoDay = (ms: number) => isoDate(new Date(ms));
 
 async function getJson(url: string): Promise<any> {
   // The service is public and sometimes slow; retry transient failures a couple of times.

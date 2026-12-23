@@ -1,4 +1,5 @@
-import type { LogLevel } from "./sync_job.ts";
+export type LogLevel = "info" | "warn" | "error";
+export type Logger = (event: string, fields?: Record<string, unknown>, level?: LogLevel) => void;
 
 /**
  * One JSON line per event for Workers Logs. The console method carries the level: Workers Issues

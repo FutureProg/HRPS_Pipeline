@@ -2,6 +2,7 @@ import { CloudflareTracer } from "@effect/platform-cloudflare";
 import { Effect } from "effect";
 import { DAILY_SYNC_SCHEDULE } from "./constants.ts";
 import { isAuthorized, parseOverrideParams } from "./http_handler_helpers.ts";
+import { isoDate } from "./date_range.ts";
 import { describeError } from "./describe_error.ts";
 import { log } from "./log.ts";
 import { runOverrideSync, runScheduledSync, type SyncDeps, type SyncResult } from "./sync_job.ts";
@@ -34,15 +35,13 @@ function runSync(
   );
 }
 
-const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
-
 function summarize(result: SyncResult) {
   // Dates are YYYY-MM-DD so a value can be passed straight back as start_date.
   return {
     synced: result.count,
     pages: result.pages,
-    startDate: dateOnly(result.startDate),
-    endDate: dateOnly(result.endDate),
+    startDate: isoDate(result.startDate),
+    endDate: isoDate(result.endDate),
   };
 }
 
