@@ -18,7 +18,7 @@ export const syncDepsLive = (connectionString: string): Layer.Layer<SyncDeps> =>
       // Hyperdrive holds the database CA and does the verified TLS hop, so the client itself
       // connects without TLS.
       const db = yield* Effect.acquireRelease(
-        Effect.sync(() => createDb(connectionString, { ssl: false, max: 5, fetchTypes: false })),
+        Effect.sync(() => createDb(connectionString, { ssl: false, max: 5, fetch_types: false })),
         (db) => Effect.promise(() => db.$client.end()),
       );
       return {

@@ -6,20 +6,11 @@ import type { HrpsRow } from "../map_feature.ts";
 
 export function createDb(
   databaseUrl: string,
-  options: {
-    ssl?: postgres.Options<Record<string, never>>["ssl"];
-    // Hyperdrive guidance for Workers: a small pool and no type fetch round trip.
-    max?: number;
-    fetchTypes?: boolean;
-  } = {
-    ssl: "require",
-  },
+  // Hyperdrive guidance for Workers: a small pool (`max`) and no type fetch round trip
+  // (`fetch_types: false`).
+  options: postgres.Options<{}> = { ssl: "require" },
 ): PostgresJsDatabase<EmptyRelations> & { $client: postgres.Sql<{}> } {
-  const client = postgres(databaseUrl, {
-    ssl: options.ssl,
-    ...(options.max === undefined ? {} : { max: options.max }),
-    ...(options.fetchTypes === undefined ? {} : { fetch_types: options.fetchTypes }),
-  });
+  const client = postgres(databaseUrl, options);
   return drizzle({ client });
 }
 

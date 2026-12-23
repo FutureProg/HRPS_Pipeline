@@ -1,15 +1,8 @@
 import * as v from "valibot";
+import type { hrpsData } from "./db/schema.ts";
 
-export interface HrpsRow {
-  caseNo: string | null;
-  date: Date;
-  description: string;
-  location: string | null;
-  city: string | null;
-  latitude: number;
-  longitude: number;
-  globalId: string;
-}
+/** A row of hrps_data as the pipeline maps it: everything except the bookkeeping timestamps. */
+export type HrpsRow = Omit<typeof hrpsData.$inferSelect, "insertedAt" | "updatedAt">;
 
 /** A record whose latitude or longitude is empty or not a number. The sync skips and reports it. */
 export class InvalidCoordinatesError extends Error {

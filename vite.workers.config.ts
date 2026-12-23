@@ -1,13 +1,13 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vite-plus";
+import {
+  assertLocalDatabaseUrl,
+  DEFAULT_TEST_DATABASE_URL,
+} from "./src/testing/local_database_url.ts";
 
-const databaseUrl =
-  process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/postgres";
-// The tests drop and recreate the safe_streets_halton schema, so they must never point at a
-// real database.
-if (!["localhost", "127.0.0.1"].includes(new URL(databaseUrl).hostname)) {
-  throw new Error("TEST_DATABASE_URL must point at a local throwaway database (localhost)");
-}
+const databaseUrl = assertLocalDatabaseUrl(
+  process.env.TEST_DATABASE_URL ?? DEFAULT_TEST_DATABASE_URL,
+);
 
 export default defineConfig({
   plugins: [
@@ -18,8 +18,7 @@ export default defineConfig({
         compatibilityFlags: ["nodejs_compat"],
         bindings: { PIPELINE_ADMIN_SECRET: "test-secret" },
         hyperdrives: {
-          HYPERDRIVE:
-            process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/postgres",
+          HYPERDRIVE: databaseUrl,
         },
       },
     }),
