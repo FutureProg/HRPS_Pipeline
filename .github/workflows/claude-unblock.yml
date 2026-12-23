@@ -29,9 +29,8 @@ jobs:
       issues: write
       actions: read
       id-token: write
-    uses: FutureProg/software-factory/.github/workflows/claude-unblock.yml@f65810d9ea5c3b10d8bbef574ab59e8f5a7ac559 # main
+    uses: FutureProg/software-factory/.github/workflows/claude-unblock.yml@v1.0.0
     with:
-      factory_ref: f65810d9ea5c3b10d8bbef574ab59e8f5a7ac559
       smoke_test: ${{ inputs.smoke_test || false }}
     secrets:
       claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

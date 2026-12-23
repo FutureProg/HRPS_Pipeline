@@ -21,8 +21,9 @@ How an issue becomes a merged PR here. It is a copy of the dashboard repo's fact
   push under `.github/workflows/`, so for a workflow change Claude puts the exact change in the PR
   description and Nick applies it.
 - **Safety:** builds run only for issues Nick wrote and labelled, and push only to their own
-  branch. Review and fix skip forks. Actions and plugins are pinned to commits; Dependabot
-  proposes updates.
+  branch. Review and fix skip forks. Actions and plugins are pinned to commits, and shared
+  workflows from `FutureProg/software-factory` to a released version; Dependabot proposes
+  updates.
 - **Fixes:** on Claude's own PRs, "Needs changes" starts up to 2 fix rounds, then
   `ready-for-human`.
 - **Questions:** lines starting "**Question for Nick:**" add `needs-info`. Nick answers, then
