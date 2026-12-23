@@ -71,7 +71,7 @@ describe("syncDepsLive", () => {
 
     expect(created.mock.calls[0]).toEqual([
       "postgres://example",
-      { ssl: false, max: 5, fetchTypes: false },
+      { ssl: false, max: 5, fetch_types: false },
     ]);
   });
 });

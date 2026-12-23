@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import postgres from "postgres";
 import { createDb, type Db } from "../db/client.ts";
+import { assertLocalDatabaseUrl } from "./local_database_url.ts";
 
 const MIGRATIONS_DIR = join(import.meta.dirname, "..", "..", "db-migration", "migrations");
 
@@ -21,9 +22,7 @@ export interface TestDatabase {
  */
 export async function startTestDatabase(): Promise<TestDatabase> {
   const externalUrl = process.env.TEST_DATABASE_URL;
-  if (externalUrl && !["localhost", "127.0.0.1"].includes(new URL(externalUrl).hostname)) {
-    throw new Error("TEST_DATABASE_URL must point at a local throwaway database (localhost)");
-  }
+  if (externalUrl) assertLocalDatabaseUrl(externalUrl);
 
   let container: StartedPostgreSqlContainer | undefined;
   let url = externalUrl;
