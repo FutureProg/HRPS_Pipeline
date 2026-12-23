@@ -11,7 +11,6 @@ import { mapFeatureToRow } from "./map_feature.ts";
 // never as a required check: a failure means the service changed, or the network was down.
 
 const LAYER_URL = ARCGIS_BASE_URL.replace(/\/query$/, "");
-const DAY = MS_PER_DAY;
 const isoDay = (ms: number) => isoDate(new Date(ms));
 
 async function getJson(url: string): Promise<any> {
@@ -48,8 +47,8 @@ const fetchOurFeatures = (startDate: Date, endDate: Date) =>
 
 // A fixed, finished window: ending three days ago, so records added during the run cannot shift
 // the paging offsets.
-const END = new Date(isoDay(Date.now() - 3 * DAY) + "T00:00:00.000Z");
-const START = new Date(END.getTime() - 60 * DAY);
+const END = new Date(isoDay(Date.now() - 3 * MS_PER_DAY) + "T00:00:00.000Z");
+const START = new Date(END.getTime() - 60 * MS_PER_DAY);
 
 describe("ArcGIS Crime_Map service (live contract)", () => {
   it("still has the fields, with the types, that our mapping reads", async () => {
@@ -119,7 +118,7 @@ describe("ArcGIS Crime_Map service (live contract)", () => {
 
     it("includes a record at exactly midnight on both the start and the end day", async () => {
       const page = await fetchOurFeatures(START, END);
-      const atMidnight = page.find((f) => (f.DATE as number) % DAY === 0);
+      const atMidnight = page.find((f) => (f.DATE as number) % MS_PER_DAY === 0);
       if (!atMidnight) return; // none in this window; nothing to check this week
       const day = isoDay(atMidnight.DATE as number);
 
@@ -147,10 +146,10 @@ describe("ArcGIS Crime_Map service (live contract)", () => {
           }),
         )
       ).features[0].attributes;
-      expect(newest.DATE % DAY !== 0).toEqual(true);
+      expect(newest.DATE % MS_PER_DAY !== 0).toEqual(true);
 
       const day = isoDay(newest.DATE);
-      const dayBefore = isoDay(newest.DATE - DAY);
+      const dayBefore = isoDay(newest.DATE - MS_PER_DAY);
       const included = await getJson(between(dayBefore, day));
 
       expect(included.features.some((f: any) => f.attributes.OBJECTID === newest.OBJECTID)).toEqual(

@@ -7,7 +7,6 @@ import { InvalidCoordinatesError, mapFeatureToRow, type HrpsRow } from "./map_fe
 import { sliceRange } from "./slices.ts";
 import { computeSyncWindow } from "./sync_window.ts";
 import { clampStartToFloor, isoDate } from "./date_range.ts";
-
 import { BACKFILL_FLOOR, DEFAULT_LOOKBACK_DAYS, MS_PER_DAY, SLICE_DAYS } from "./constants.ts";
 import type { Logger } from "./log.ts";
 

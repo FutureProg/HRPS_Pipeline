@@ -1,7 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import postgres from "postgres";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
-import { ARCGIS_BASE_URL, DAILY_SYNC_SCHEDULE } from "./constants.ts";
+import { ARCGIS_BASE_URL, DAILY_SYNC_SCHEDULE, MS_PER_DAY } from "./constants.ts";
 import { createFakeArcgis, fakeRecord, type FakeRecord } from "./testing/fake_arcgis.ts";
 
 // The real migrations, so the table cannot drift from what production has. Vite picks up every
@@ -16,7 +16,6 @@ const migrations = import.meta.glob<string>("../db-migration/migrations/*/migrat
 // behind the Hyperdrive binding and ArcGIS replaced by the in-process fake.
 
 const ADMIN = { headers: { Authorization: "Bearer test-secret" } };
-const DAY = 24 * 60 * 60 * 1000;
 
 function sql() {
   return postgres(env.HYPERDRIVE.connectionString, { ssl: false, max: 1, fetch_types: false });
@@ -81,7 +80,7 @@ describe("worker in workerd", () => {
 
   it("stores the trailing week when the cron fires", async () => {
     const now = Date.now();
-    serveFake([record("recent", now - 2 * DAY), record("old", now - 30 * DAY)]);
+    serveFake([record("recent", now - 2 * MS_PER_DAY), record("old", now - 30 * MS_PER_DAY)]);
 
     const handler = exports.default as unknown as {
       scheduled(controller: ScheduledController): Promise<void>;
