@@ -25,7 +25,6 @@ export function computeSyncWindow(
     );
   }
 
-  const startDate = daysBetween(latestDate, today) >= 365 ? subtractDays(today, 364) : latestDate;
-
-  return clampStartToFloor({ startDate, endDate: today }, backfillFloor);
+  // HRPS only serves the last 365 days, so a start further back simply returns what exists.
+  return clampStartToFloor({ startDate: latestDate, endDate: today }, backfillFloor);
 }

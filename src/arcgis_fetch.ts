@@ -39,9 +39,6 @@ export class ArcgisResponseError extends Data.TaggedError("ArcgisResponseError")
   cause?: unknown;
 }> {}
 
-/** Thrown by a page attempt when another ArcGIS request would pass the per-run budget. */
-export class PageBudgetExhausted extends Data.TaggedError("PageBudgetExhausted") {}
-
 const arcgisErrors = [
   ArcgisNetworkError,
   ArcgisTimeoutError,
@@ -117,14 +114,14 @@ const backoff = Schedule.exponential("1 second").pipe(Schedule.jittered);
 
 /**
  * Fetches one page, giving each attempt a time limit and retrying transient failures. Every
- * attempt calls `attempt` again, so a caller that counts subrequests sees each one. An attempt
- * fails with an ArcGIS error or `PageBudgetExhausted`; anything else it throws is a bug, not a
- * failure to handle, so it comes straight back out as a defect.
+ * attempt calls `attempt` again, so a caller that counts requests sees each one. An attempt
+ * fails with an ArcGIS error; anything else it throws is a bug, not a failure to handle, so it
+ * comes straight back out as a defect.
  */
 export function fetchWithRetry(
   attempt: PageAttempt,
   onTransientFailure: (error: ArcgisError, attemptNumber: number) => void = () => {},
-): Effect.Effect<ArcgisPage, ArcgisError | PageBudgetExhausted> {
+): Effect.Effect<ArcgisPage, ArcgisError> {
   return Effect.suspend(() => {
     let attemptNumber = 0;
     return Effect.tryPromise({
@@ -134,11 +131,7 @@ export function fetchWithRetry(
       },
       catch: (error) => error,
     }).pipe(
-      Effect.catch((error) =>
-        isArcgisError(error) || error instanceof PageBudgetExhausted
-          ? Effect.fail(error)
-          : Effect.die(error),
-      ),
+      Effect.catch((error) => (isArcgisError(error) ? Effect.fail(error) : Effect.die(error))),
       Effect.timeoutOrElse({
         duration: ATTEMPT_TIMEOUT_MS,
         orElse: () =>

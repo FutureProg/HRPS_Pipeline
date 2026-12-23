@@ -60,8 +60,8 @@ Every run computes a `[startDate, endDate]` window to query
   to catch a silent edit is to re-query and re-upsert recent records by
   `GlobalID`.
 - If the DB has fallen behind by more than 7 days, it catches up from the
-  latest synced date instead, capped at **365 days** per run so a long outage
-  doesn't trigger one enormous query.
+  latest synced date instead. HRPS's ArcGIS only serves the last 365 days, so
+  nothing older can come back however far behind the database is.
 - A hard **backfill floor** of 2023-12-01 (the earliest usable data) is always
   applied, regardless of the computed window.
 
@@ -79,9 +79,8 @@ Every run computes a `[startDate, endDate]` window to query
   the backfill floor. A failed run answers 500 with the error chain, including the Postgres reason.
 
 Both go through `src/sync_job.ts`, which fetches in 30-day slices, oldest first, and stores each
-slice before starting the next. A run stops before it would exceed 44 ArcGIS requests, retries included
-(the Workers Free plan allows 50 subrequests per invocation). If the answer has `"truncated": true`, call again
-with `start_date` set to `completedThrough`.
+slice before starting the next, so a failure part way through never leaves a gap. The Worker is on
+Workers Paid (10,000 subrequests and 15 minutes per invocation), which is plenty for a full year.
 
 ## Tech stack
 
@@ -128,7 +127,7 @@ pnpm exec cf deploy                    # needs HYPERDRIVE_ID; Workers Builds nor
 
 Unit tests (`src/**/*.test.ts`) cover the pure logic — sync window computation, date slicing,
 ArcGIS query building, feature-to-row mapping, admin auth and override parsing, and the sliced sync
-with its page budget — without touching a real database or network.
+— without touching a real database or network.
 
 `src/db/client.integration.test.ts` runs the upsert against a real Postgres (Testcontainers, or
 `TEST_DATABASE_URL`) and is excluded from the default test run since it needs a database.
