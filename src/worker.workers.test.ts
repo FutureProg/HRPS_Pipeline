@@ -84,7 +84,7 @@ describe("worker in workerd", () => {
       new Request("https://example.com/?start_date=2026-01-09&end_date=2026-01-12", ADMIN),
     );
 
-    expect(await response.json()).toMatchObject({ synced: 2, truncated: false });
+    expect(await response.json()).toMatchObject({ synced: 2 });
     expect(await storedIds()).toEqual(["a", "b"]);
   });
 

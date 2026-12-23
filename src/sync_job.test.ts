@@ -64,7 +64,6 @@ describe("runScheduledSync", () => {
 
     expect(queries.length).toEqual(1);
     expect(upserts.length).toEqual(1);
-    expect(result.truncated).toEqual(false);
     expect(result.count).toEqual(1);
     expect(result.startDate).toEqual(day("2026-05-25"));
   });
@@ -109,7 +108,6 @@ describe("bad coordinates", () => {
 
     expect(upserts.flat().map((row) => row.globalId)).toEqual(["good"]);
     expect(result.count).toEqual(1);
-    expect(result.skipped).toEqual(2);
     const report = logged.find((entry) => entry.event === "sync.records_skipped");
     expect(report?.level).toEqual("error");
     expect(report?.fields.skipped).toEqual(2);
@@ -148,10 +146,10 @@ describe("typed failures", () => {
 
     expect(error instanceof DatabaseError).toEqual(true);
     expect((error as DatabaseError).cause).toEqual(driver);
-    // The log shows the driver's error itself, not the wrapper around it.
+    // The log shows the driver's error itself, not the wrapper around it, as one nested object.
     expect(logged.length).toEqual(1);
-    expect(logged[0].error).toEqual("permission denied");
-    expect(logged[0].errorDetail).toEqual(JSON.stringify(describeError(driver)));
+    expect(logged[0].error).toEqual(describeError(driver));
+    expect(logged[0].errorDetail).toBeUndefined();
   });
 
   it("fails with a DatabaseError when the newest stored date cannot be read", async () => {
@@ -183,8 +181,7 @@ describe("typed failures", () => {
 });
 
 describe("runOverrideSync", () => {
-  it("stores slices oldest first so a stop never leaves a gap", async () => {
-    // A year of slices at 4 pages each: the budget runs out part way.
+  it("fetches a full year of slices, oldest first, storing each before the next", async () => {
     const { deps, queries, upserts, logs } = makeDeps({ pagesPerSlice: 4 });
     const result = await runSync(
       runOverrideSync("http:override", {
@@ -193,16 +190,13 @@ describe("runOverrideSync", () => {
       }).pipe(provideSyncDeps(deps)),
     );
 
-    expect(result.truncated).toEqual(true);
-    expect(logs.includes("sync.truncated")).toEqual(true);
-    // Each fully fetched slice was stored before the next began.
-    expect(upserts.length * 4).toEqual(result.pages);
+    expect(logs.includes("sync.complete")).toEqual(true);
+    // 365 days is 13 slices of 30 days, at 4 pages each: well past the old Free-plan budget.
+    expect(upserts.length).toEqual(13);
+    expect(result.pages).toEqual(13 * 4);
     // Oldest slice first, and the first slice starts at the requested date.
     expect(queries[0].range.startDate).toEqual(day("2025-01-01"));
-    // Resuming point is the end of the last stored slice, not the requested end.
-    expect(result.completedThrough! < day("2026-01-01")).toEqual(true);
-    // Never more pages than the subrequest budget allows.
-    expect(result.pages <= 44).toEqual(true);
+    expect(queries.at(-1)!.range.endDate).toEqual(day("2026-01-01"));
   });
 
   it("clamps the start to the backfill floor", async () => {
@@ -235,27 +229,7 @@ describe("runOverrideSync", () => {
   });
 });
 
-describe("page budget", () => {
-  it("never fetches past the budget even when one slice keeps paginating", async () => {
-    // One slice that always reports more pages.
-    const { deps, upserts, logs } = makeDeps({ pagesPerSlice: 1000 });
-    const result = await runSync(
-      runOverrideSync("http:override", {
-        startDate: day("2026-01-01"),
-        endDate: day("2026-01-20"),
-      }).pipe(provideSyncDeps(deps)),
-    );
-
-    expect(result.pages).toEqual(44);
-    expect(result.truncated).toEqual(true);
-    // The oversized slice was dropped whole, nothing stored, nothing claimed as complete.
-    expect(upserts.length).toEqual(0);
-    expect(result.completedThrough).toEqual(null);
-    expect(logs.includes("sync.truncated")).toEqual(true);
-  });
-});
-
-describe("retries and the page budget", () => {
+describe("retries", () => {
   const unavailable = () =>
     Promise.reject(new ArcgisHttpError({ message: "ArcGIS request failed: 503", status: 503 }));
   const oneSlice = { startDate: day("2026-01-01"), endDate: day("2026-01-20") };
@@ -272,28 +246,8 @@ describe("retries and the page budget", () => {
     const result = await runSync(runOverrideSync("test", oneSlice).pipe(provideSyncDeps(deps)));
 
     expect(result.pages).toEqual(3);
-    expect(result.truncated).toEqual(false);
     expect(upserts.length).toEqual(1);
     expect(logs.filter((event) => event === "arcgis.attempt_failed").length).toEqual(2);
-  });
-
-  it("never passes the budget with retries, and stops with truncated true", async () => {
-    // Every page needs a second try, and the slice never ends.
-    const { deps, upserts, logs } = makeDeps({ pagesPerSlice: 1000 });
-    const answer = deps.fetchPage;
-    let attempts = 0;
-    deps.fetchPage = (range, offset, signal) => {
-      attempts += 1;
-      return attempts % 2 === 1 ? unavailable() : answer(range, offset, signal);
-    };
-
-    const result = await runSync(runOverrideSync("test", oneSlice).pipe(provideSyncDeps(deps)));
-
-    expect(attempts).toEqual(44);
-    expect(result.pages).toEqual(44);
-    expect(result.truncated).toEqual(true);
-    expect(upserts.length).toEqual(0);
-    expect(logs.includes("sync.truncated")).toEqual(true);
   });
 
   it("fails with the typed error once the retries are used up", async () => {
@@ -318,8 +272,10 @@ describe("retries and the page budget", () => {
     expect(attempts).toEqual(4);
     expect(thrown instanceof ArcgisHttpError).toEqual(true);
     expect(logged.length).toEqual(1);
-    expect(logged[0].error).toEqual("ArcGIS request failed: 503");
-    expect(JSON.parse(logged[0].errorDetail as string).name).toEqual("ArcgisHttpError");
+    expect(logged[0].error).toMatchObject({
+      name: "ArcgisHttpError",
+      message: "ArcGIS request failed: 503",
+    });
   });
 });
 
@@ -406,7 +362,7 @@ describe("sync against a fake ArcGIS (properties)", () => {
           const startMs = BASE;
           const endMs = BASE + lengthDays * MS_PER_DAY;
 
-          const result = await runSync(
+          await runSync(
             runOverrideSync("test", {
               startDate: new Date(startMs),
               endDate: new Date(endMs),
@@ -416,7 +372,6 @@ describe("sync against a fake ArcGIS (properties)", () => {
           const stored = upserts.flat().map((row) => row.globalId);
           const want = expectedIds(records, startMs, endMs);
           // Nothing missing, nothing extra.
-          if (result.truncated) return; // the budget ran out; the resume property covers this
           if (new Set(stored).size !== want.size || ![...want].every((id) => stored.includes(id))) {
             throw new Error(`stored ${new Set(stored).size} ids, expected ${want.size}`);
           }
@@ -435,26 +390,19 @@ describe("sync against a fake ArcGIS (properties)", () => {
     );
   });
 
-  it("covers everything when a truncated run is repeated from where it stopped", async () => {
+  it("covers everything in a single run over a year or more", async () => {
     await fc.assert(
-      fc.asyncProperty(recordsArb(800, 700), async (records) => {
+      fc.asyncProperty(recordsArb(800, 400), async (records) => {
         const fake = createFakeArcgis(records);
         const { upserts, deps } = memorySink();
         const startMs = BASE;
-        const endMs = BASE + 700 * MS_PER_DAY;
+        const endMs = BASE + 400 * MS_PER_DAY;
 
-        let from = new Date(startMs);
-        for (let run = 0; run < 50; run++) {
-          const result = await runSync(
-            runOverrideSync("test", { startDate: from, endDate: new Date(endMs) }).pipe(
-              provideSyncDeps(deps(fake.fetchPage)),
-            ),
-          );
-          if (!result.truncated) break;
-          // A truncated run must have made progress, or the next run would repeat it forever.
-          if (result.completedThrough === null) throw new Error("truncated with no progress");
-          from = result.completedThrough;
-        }
+        await runSync(
+          runOverrideSync("test", { startDate: new Date(startMs), endDate: new Date(endMs) }).pipe(
+            provideSyncDeps(deps(fake.fetchPage)),
+          ),
+        );
 
         const stored = new Set(upserts.flat().map((row) => row.globalId));
         const want = expectedIds(records, startMs, endMs);

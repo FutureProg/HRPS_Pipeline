@@ -34,7 +34,7 @@ function runSync(
   );
 }
 
-const dateOnly = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
+const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
 
 function summarize(result: SyncResult) {
   // Dates are YYYY-MM-DD so a value can be passed straight back as start_date.
@@ -43,9 +43,6 @@ function summarize(result: SyncResult) {
     pages: result.pages,
     startDate: dateOnly(result.startDate),
     endDate: dateOnly(result.endDate),
-    completedThrough: dateOnly(result.completedThrough),
-    // When true, call again with start_date set to completedThrough to carry on.
-    truncated: result.truncated,
   };
 }
 

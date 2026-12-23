@@ -36,22 +36,17 @@ describe("computeSyncWindow", () => {
     });
   });
 
-  it("caps the catch-up window at 365 days when the DB is stale beyond a year", () => {
+  it("catches up from latestDate however stale the DB is, since ArcGIS limits what comes back", () => {
     const today = new Date("2026-09-12T00:00:00Z");
     const backfillFloor = new Date("2023-12-01T00:00:00Z");
     const latestDate = new Date("2024-01-01T00:00:00Z"); // years stale
 
     const window = computeSyncWindow(latestDate, today, 7, backfillFloor);
 
-    expect(window).toEqual({
-      startDate: new Date("2025-09-13T00:00:00Z"), // today - 365 + 1 days
-      endDate: today,
-    });
+    expect(window).toEqual({ startDate: latestDate, endDate: today });
   });
 
   it("clamps to the backfill floor when the DB is stale before it", () => {
-    // Gap is > `days` but < 365, so the 365-day cap doesn't fire and the floor clamp
-    // is what has to bring startDate forward.
     const today = new Date("2023-12-15T00:00:00Z");
     const backfillFloor = new Date("2023-12-01T00:00:00Z");
     const latestDate = new Date("2023-11-01T00:00:00Z");
@@ -103,17 +98,9 @@ describe("computeSyncWindow (properties)", () => {
           const w = computeSyncWindow(latest, today, days, FLOOR);
           if (w.endDate.getTime() !== today.getTime()) return false;
           if (w.startDate < FLOOR && today >= FLOOR) return false;
-          // Unless the 365-day cap or the floor applies, everything after the newest stored
-          // record is inside the window.
-          const capped =
-            latest !== null && (today.getTime() - latest.getTime()) / MS_PER_DAY >= 365;
-          if (
-            latest !== null &&
-            !capped &&
-            latest <= today &&
-            w.startDate > latest &&
-            latest >= FLOOR
-          ) {
+          // Unless the floor applies, everything after the newest stored record is inside the
+          // window.
+          if (latest !== null && latest <= today && w.startDate > latest && latest >= FLOOR) {
             // Caught up: the trailing window must still reach back at least `days` days.
             return w.startDate.getTime() <= today.getTime() - days * MS_PER_DAY;
           }
