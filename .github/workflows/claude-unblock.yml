@@ -1,17 +1,10 @@
 # Starts a held build when its last blocker closes.
 #
-# claude-build.yml holds an issue that has open blockers ("blocked by" on the issue)
-# and leaves a hidden note on it. This workflow finds those held issues, and when the
-# blockers are all done it re-adds the `ready-for-agent` label, which starts the build
-# the same way Nick adding it would.
+# The steps live in FutureProg/software-factory (a reusable workflow). This file keeps the
+# triggers, the permissions and the secret. See that repo for how the release works.
 #
-# It runs when an issue closes, when a build finishes (so the next held issue goes),
-# once a day (in case a close event never fired, for example a merge by automation),
-# and by hand. GitHub doesn't start workflows from events made with the default
-# GITHUB_TOKEN, so the label is swapped with the Claude GitHub App's token instead
-# (claude-build.yml accepts that one sender, on Nick's own issues).
-# One issue is released per run, and only when no build is running, because GitHub
-# drops all but one waiting run of the build workflow.
+# TEST: this calls the factory main to find out whether claude-code-action runs
+# inside a reusable workflow that another repo calls.
 name: Claude unblock
 on:
   issues:
@@ -22,6 +15,11 @@ on:
   schedule:
     - cron: "17 14 * * *"
   workflow_dispatch:
+    inputs:
+      smoke_test:
+        description: Run the Claude step even when no issue is held
+        type: boolean
+        default: false
 
 concurrency:
   group: claude-unblock
@@ -29,77 +27,14 @@ concurrency:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
     permissions:
       contents: read
       issues: write
       actions: read
       id-token: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-
-      - name: Find a held issue that is unblocked
-        id: pick
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          busy=$(( $(gh run list --repo "$REPO" --workflow claude-build.yml --status in_progress --json databaseId --jq length) \
-            + $(gh run list --repo "$REPO" --workflow claude-build.yml --status queued --json databaseId --jq length) ))
-          if [ "$busy" -gt 0 ]; then
-            echo "A build is running. The next run of this workflow will look again."
-            exit 0
-          fi
-          for n in $(gh issue list --repo "$REPO" --label ready-for-agent --state open --json number --jq '.[].number' | sort -n); do
-            last=$(gh api --paginate "repos/$REPO/issues/$n/comments" | jq -s 'add // []' | .github/scripts/last-factory-marker.sh)
-            case "$last" in held-*) ;; *) continue ;; esac
-            state=$(gh api --paginate "repos/$REPO/issues/$n/dependencies/blocked_by" \
-              | jq -s 'add // []' | .github/scripts/blockers-state.sh | sed -n 1p)
-            echo "#$n: held ($last), blockers $state"
-            if [ "$state" = "clear" ]; then
-              echo "issue=$n" >> "$GITHUB_OUTPUT"
-              break
-            fi
-          done
-
-      # Takes the label off and puts it back, which starts the build. It has to be done
-      # by the Claude action itself: its Claude GitHub App token is the one that makes
-      # GitHub start the build workflow (the default Actions token wouldn't), and the
-      # action revokes that token when it finishes, so no later step can use it.
-      # The prompt is fixed apart from the issue number, and only `gh issue edit` is allowed.
-      - name: Re-add the label as the Claude app
-        id: app
-        if: steps.pick.outputs.issue != ''
-        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
-        with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          prompt: |
-            Run these two commands, in this order, and then reply "done". Do nothing else.
-            1. gh issue edit ${{ steps.pick.outputs.issue }} --repo ${{ github.repository }} --remove-label ready-for-agent
-            2. gh issue edit ${{ steps.pick.outputs.issue }} --repo ${{ github.repository }} --add-label ready-for-agent
-          claude_args: |
-            --model haiku
-            --max-turns 6
-            --allowedTools "Bash(gh issue edit:*)"
-
-      - name: Leave a note on the issue
-        if: steps.pick.outputs.issue != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          ISSUE: ${{ steps.pick.outputs.issue }}
-        run: |
-          labels=$(gh issue view "$ISSUE" --repo "$REPO" --json labels --jq '[.labels[].name] | join(",")')
-          case ",$labels," in
-            *,ready-for-agent,*) ;;
-            *)
-              echo "::error::The ready-for-agent label is missing from #$ISSUE after the swap. Add it back by hand."
-              exit 1
-              ;;
-          esac
-          # Posted with the Actions token, so it counts as this workflow's own note.
-          gh issue comment "$ISSUE" --repo "$REPO" \
-            --body $'<!-- factory:released -->\nAll blockers are done, so I\'ve started the build.'
+    uses: FutureProg/software-factory/.github/workflows/claude-unblock.yml@b93448fd0830819b1d5c7f9661203d90ffa39463 # main
+    with:
+      factory_ref: b93448fd0830819b1d5c7f9661203d90ffa39463
+      smoke_test: ${{ inputs.smoke_test || false }}
+    secrets:
+      claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
