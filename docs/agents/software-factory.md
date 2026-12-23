@@ -16,6 +16,10 @@ How an issue becomes a merged PR here. It is a copy of the dashboard repo's fact
 - **Other lanes:** `lane: quick-look` or `lane: deep-review` (database writes, the HTTP
   endpoint, config, dependencies, workflows, these instructions, or 600+ lines). Plain rules in
   `.github/scripts/pr-lane-rules.sh` come first; Haiku may only make the lane stricter.
+- **`.github/` edits:** Claude's builds and fix rounds may edit files under `.github/`, but those PRs
+  always land in Deep review, so they never auto-merge. The Claude GitHub App has no permission to
+  push under `.github/workflows/`, so for a workflow change Claude puts the exact change in the PR
+  description and Nick applies it.
 - **Safety:** builds run only for issues Nick wrote and labelled, and push only to their own
   branch. Review and fix skip forks. Actions and plugins are pinned to commits; Dependabot
   proposes updates.
