@@ -11,11 +11,12 @@ How an issue becomes a merged PR here. It is a copy of the dashboard repo's fact
 | 4. Merge  | Nick                                             | Low-risk PRs merge themselves; Nick merges the rest.                              |
 
 - **Auto-merge:** `lane: auto-merge` is docs or tests only, under 150 lines, from Nick or
-  Claude's build. It merges when the review says "Looks good" and the required checks pass.
+  Claude's build. It merges when the review says "Looks good" and the required checks pass. If
+  it removes or renames a file that isn't Markdown, the review also has to say why that's safe.
   It stays off until a ruleset on `main` requires status checks.
 - **Other lanes:** `lane: quick-look` or `lane: deep-review` (database writes, the HTTP
-  endpoint, config, dependencies, workflows, these instructions, or 600+ lines). Plain rules in
-  `.github/scripts/pr-lane-rules.sh` come first; Haiku may only make the lane stricter.
+  endpoint, config, dependencies, workflows, these instructions, or 600+ lines). Plain rules come first,
+  using the path lists in `.github/factory/`; Haiku may only make the lane stricter.
 - **`.github/` edits:** Claude's builds and fix rounds may edit files under `.github/`, but those PRs
   always land in Deep review, so they never auto-merge. The Claude GitHub App has no permission to
   push under `.github/workflows/`, so for a workflow change Claude puts the exact change in the PR
