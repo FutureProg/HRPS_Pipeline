@@ -1,0 +1,14 @@
+# Paths that always need Nick's close review. Workflows, agent instructions, package files
+# and .env files are always included. One glob per line; "*" also matches "/".
+
+# What gets written to the database, and the way in over HTTP.
+src/db/*
+db-migration/*
+src/worker.ts
+src/http_handler_helpers.ts
+src/sync_deps_live.ts
+*.config.ts
+tsconfig.json
+# The domain's own rules.
+CONTEXT.md
+adrs/*

@@ -1,0 +1,3 @@
+# Paths that can't change how the pipeline behaves: docs and tests.
+*.md
+src/*.test.ts
