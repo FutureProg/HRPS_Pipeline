@@ -1,3 +1,4 @@
+// Splits a date range into smaller slices so each ArcGIS query stays a manageable size.
 import { MS_PER_DAY } from "./constants.ts";
 import type { DateRange } from "./date_range.ts";
 
