@@ -12,4 +12,4 @@ jobs:
   labels:
     permissions:
       issues: write
-    uses: FutureProg/software-factory/.github/workflows/labels.yml@v1.1.0
+    uses: FutureProg/software-factory/.github/workflows/labels.yml@v1.2.0
